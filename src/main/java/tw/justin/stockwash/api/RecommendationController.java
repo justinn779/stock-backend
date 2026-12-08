@@ -6,9 +6,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
-import tw.justin.stockwash.config.IngestionProperties;
 import tw.justin.stockwash.persistence.Recommendation;
 import tw.justin.stockwash.persistence.RecommendationRepository;
+import tw.justin.stockwash.persistence.TrackedSymbol;
+import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 
 /**
  * 給前端儀表板用的投資建議查詢端點。
@@ -17,18 +18,20 @@ import tw.justin.stockwash.persistence.RecommendationRepository;
 public class RecommendationController {
 
     private final RecommendationRepository recommendationRepository;
-    private final IngestionProperties ingestionProperties;
+    private final TrackedSymbolRepository trackedSymbolRepository;
 
     public RecommendationController(RecommendationRepository recommendationRepository,
-            IngestionProperties ingestionProperties) {
+            TrackedSymbolRepository trackedSymbolRepository) {
         this.recommendationRepository = recommendationRepository;
-        this.ingestionProperties = ingestionProperties;
+        this.trackedSymbolRepository = trackedSymbolRepository;
     }
 
     @GetMapping("/api/recommendations")
     public List<Recommendation> latest() {
-        List<String> symbols = new ArrayList<>(ingestionProperties.getTwSymbolCodes());
-        symbols.addAll(ingestionProperties.getUsSymbolCodes());
+        List<String> symbols = new ArrayList<>(trackedSymbolRepository.findByMarketOrderByCodeAsc("TW")
+                .stream().map(TrackedSymbol::getCode).toList());
+        symbols.addAll(trackedSymbolRepository.findByMarketOrderByCodeAsc("US")
+                .stream().map(TrackedSymbol::getCode).toList());
         List<Recommendation> result = new ArrayList<>();
         for (String symbol : symbols) {
             List<Recommendation> history = recommendationRepository.findTop1BySymbolOrderByTsDesc(symbol);

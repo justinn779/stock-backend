@@ -6,10 +6,11 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import tw.justin.stockwash.config.IngestionProperties;
 import tw.justin.stockwash.persistence.CleanQuote;
 import tw.justin.stockwash.persistence.RawQuote;
 import tw.justin.stockwash.persistence.RawQuoteRepository;
+import tw.justin.stockwash.persistence.TrackedSymbol;
+import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 import tw.justin.stockwash.washing.QuoteWashingService;
 
 /**
@@ -24,7 +25,7 @@ public class QuoteIngestionService {
     private final FugleWebSocketQuoteSource fugleWebSocketQuoteSource;
     private final AlpacaQuoteSource alpacaQuoteSource;
     private final YahooFinanceQuoteSource yahooFinanceQuoteSource;
-    private final IngestionProperties ingestionProperties;
+    private final TrackedSymbolRepository trackedSymbolRepository;
     private final RawQuoteRepository rawQuoteRepository;
     private final QuoteWashingService quoteWashingService;
 
@@ -32,24 +33,29 @@ public class QuoteIngestionService {
             FugleWebSocketQuoteSource fugleWebSocketQuoteSource,
             AlpacaQuoteSource alpacaQuoteSource,
             YahooFinanceQuoteSource yahooFinanceQuoteSource,
-            IngestionProperties ingestionProperties,
+            TrackedSymbolRepository trackedSymbolRepository,
             RawQuoteRepository rawQuoteRepository,
             QuoteWashingService quoteWashingService) {
         this.twMisQuoteSource = twMisQuoteSource;
         this.fugleWebSocketQuoteSource = fugleWebSocketQuoteSource;
         this.alpacaQuoteSource = alpacaQuoteSource;
         this.yahooFinanceQuoteSource = yahooFinanceQuoteSource;
-        this.ingestionProperties = ingestionProperties;
+        this.trackedSymbolRepository = trackedSymbolRepository;
         this.rawQuoteRepository = rawQuoteRepository;
         this.quoteWashingService = quoteWashingService;
     }
 
     public IngestResult ingestAll() {
+        List<String> twCodes = trackedSymbolRepository.findByMarketOrderByCodeAsc("TW")
+                .stream().map(TrackedSymbol::getCode).toList();
+        List<String> usCodes = trackedSymbolRepository.findByMarketOrderByCodeAsc("US")
+                .stream().map(TrackedSymbol::getCode).toList();
+
         List<RawQuoteDto> dtos = new ArrayList<>();
-        dtos.addAll(safeFetch(twMisQuoteSource, ingestionProperties.getTwSymbolCodes()));
-        dtos.addAll(safeFetch(fugleWebSocketQuoteSource, ingestionProperties.getTwSymbolCodes()));
-        dtos.addAll(safeFetch(alpacaQuoteSource, ingestionProperties.getUsSymbolCodes()));
-        dtos.addAll(safeFetch(yahooFinanceQuoteSource, ingestionProperties.getUsSymbolCodes()));
+        dtos.addAll(safeFetch(twMisQuoteSource, twCodes));
+        dtos.addAll(safeFetch(fugleWebSocketQuoteSource, twCodes));
+        dtos.addAll(safeFetch(alpacaQuoteSource, usCodes));
+        dtos.addAll(safeFetch(yahooFinanceQuoteSource, usCodes));
 
         Instant fetchedAt = Instant.now();
         List<RawQuote> entities = dtos.stream()

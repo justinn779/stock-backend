@@ -4,8 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
-import tw.justin.stockwash.config.IngestionProperties;
 import tw.justin.stockwash.persistence.Recommendation;
+import tw.justin.stockwash.persistence.TrackedSymbol;
+import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 import tw.justin.stockwash.signal.SignalEngineService;
 
 /**
@@ -15,17 +16,19 @@ import tw.justin.stockwash.signal.SignalEngineService;
 public class SignalController {
 
     private final SignalEngineService signalEngineService;
-    private final IngestionProperties ingestionProperties;
+    private final TrackedSymbolRepository trackedSymbolRepository;
 
-    public SignalController(SignalEngineService signalEngineService, IngestionProperties ingestionProperties) {
+    public SignalController(SignalEngineService signalEngineService, TrackedSymbolRepository trackedSymbolRepository) {
         this.signalEngineService = signalEngineService;
-        this.ingestionProperties = ingestionProperties;
+        this.trackedSymbolRepository = trackedSymbolRepository;
     }
 
     @GetMapping("/api/signals/run")
     public List<Recommendation> run() {
-        List<String> symbols = new ArrayList<>(ingestionProperties.getTwSymbolCodes());
-        symbols.addAll(ingestionProperties.getUsSymbolCodes());
+        List<String> symbols = new ArrayList<>(trackedSymbolRepository.findByMarketOrderByCodeAsc("TW")
+                .stream().map(TrackedSymbol::getCode).toList());
+        symbols.addAll(trackedSymbolRepository.findByMarketOrderByCodeAsc("US")
+                .stream().map(TrackedSymbol::getCode).toList());
         return signalEngineService.runAll(symbols);
     }
 }

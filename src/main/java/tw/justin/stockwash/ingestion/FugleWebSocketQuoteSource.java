@@ -22,7 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tw.justin.stockwash.config.FugleProperties;
-import tw.justin.stockwash.config.IngestionProperties;
+import tw.justin.stockwash.persistence.TrackedSymbol;
+import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 
 /**
  * 台股第二來源：富果行情 WebSocket（免費方案 5 個訂閱名額）。
@@ -38,16 +39,16 @@ public class FugleWebSocketQuoteSource implements QuoteSource {
     private static final int RECONNECT_DELAY_SECONDS = 5;
 
     private final FugleProperties properties;
-    private final IngestionProperties ingestionProperties;
+    private final TrackedSymbolRepository trackedSymbolRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Map<String, RawQuoteDto> latestQuotes = new ConcurrentHashMap<>();
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
     private volatile WebSocket webSocket;
 
-    public FugleWebSocketQuoteSource(FugleProperties properties, IngestionProperties ingestionProperties) {
+    public FugleWebSocketQuoteSource(FugleProperties properties, TrackedSymbolRepository trackedSymbolRepository) {
         this.properties = properties;
-        this.ingestionProperties = ingestionProperties;
+        this.trackedSymbolRepository = trackedSymbolRepository;
     }
 
     @PostConstruct
@@ -93,7 +94,8 @@ public class FugleWebSocketQuoteSource implements QuoteSource {
     }
 
     private void subscribeConfiguredSymbols(WebSocket ws) {
-        List<String> symbols = ingestionProperties.getTwSymbolCodes();
+        List<String> symbols = trackedSymbolRepository.findByMarketOrderByCodeAsc("TW")
+                .stream().map(TrackedSymbol::getCode).toList();
         if (symbols.isEmpty()) {
             return;
         }

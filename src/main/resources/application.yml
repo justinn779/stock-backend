@@ -18,19 +18,6 @@ spring:
     locations: classpath:db/migration
 
 stockwash:
-  ingestion:
-    tw-symbols:
-      - code: "2330"
-        name-zh: "台積電"
-      - code: "2317"
-        name-zh: "鴻海"
-    us-symbols:
-      - code: AAPL
-        name-zh: "蘋果"
-        name-en: "Apple Inc."
-      - code: TSLA
-        name-zh: "特斯拉"
-        name-en: "Tesla, Inc."
   alpaca:
     base-url: https://data.alpaca.markets
     feed: iex
