@@ -27,8 +27,8 @@ public class RecommendationController {
 
     @GetMapping("/api/recommendations")
     public List<Recommendation> latest() {
-        List<String> symbols = new ArrayList<>(ingestionProperties.getTwSymbols());
-        symbols.addAll(ingestionProperties.getUsSymbols());
+        List<String> symbols = new ArrayList<>(ingestionProperties.getTwSymbolCodes());
+        symbols.addAll(ingestionProperties.getUsSymbolCodes());
         List<Recommendation> result = new ArrayList<>();
         for (String symbol : symbols) {
             List<Recommendation> history = recommendationRepository.findTop1BySymbolOrderByTsDesc(symbol);

@@ -93,7 +93,7 @@ public class FugleWebSocketQuoteSource implements QuoteSource {
     }
 
     private void subscribeConfiguredSymbols(WebSocket ws) {
-        List<String> symbols = ingestionProperties.getTwSymbols();
+        List<String> symbols = ingestionProperties.getTwSymbolCodes();
         if (symbols.isEmpty()) {
             return;
         }

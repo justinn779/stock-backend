@@ -24,8 +24,8 @@ public class SignalController {
 
     @GetMapping("/api/signals/run")
     public List<Recommendation> run() {
-        List<String> symbols = new ArrayList<>(ingestionProperties.getTwSymbols());
-        symbols.addAll(ingestionProperties.getUsSymbols());
+        List<String> symbols = new ArrayList<>(ingestionProperties.getTwSymbolCodes());
+        symbols.addAll(ingestionProperties.getUsSymbolCodes());
         return signalEngineService.runAll(symbols);
     }
 }

@@ -32,7 +32,7 @@ public class QuoteController {
         for (String symbol : symbols) {
             List<CleanQuote> history = cleanQuoteRepository.findTop50BySymbolOrderByTsDesc(symbol);
             if (!history.isEmpty()) {
-                result.add(QuoteSummaryDto.from(history.get(0)));
+                result.add(QuoteSummaryDto.from(history.get(0), ingestionProperties.findEntry(symbol)));
             }
         }
         return result;
@@ -47,13 +47,13 @@ public class QuoteController {
 
     private List<String> symbolsForMarket(String market) {
         if ("TW".equalsIgnoreCase(market)) {
-            return ingestionProperties.getTwSymbols();
+            return ingestionProperties.getTwSymbolCodes();
         }
         if ("US".equalsIgnoreCase(market)) {
-            return ingestionProperties.getUsSymbols();
+            return ingestionProperties.getUsSymbolCodes();
         }
-        List<String> all = new ArrayList<>(ingestionProperties.getTwSymbols());
-        all.addAll(ingestionProperties.getUsSymbols());
+        List<String> all = new ArrayList<>(ingestionProperties.getTwSymbolCodes());
+        all.addAll(ingestionProperties.getUsSymbolCodes());
         return all;
     }
 }

@@ -46,10 +46,10 @@ public class QuoteIngestionService {
 
     public IngestResult ingestAll() {
         List<RawQuoteDto> dtos = new ArrayList<>();
-        dtos.addAll(safeFetch(twMisQuoteSource, ingestionProperties.getTwSymbols()));
-        dtos.addAll(safeFetch(fugleWebSocketQuoteSource, ingestionProperties.getTwSymbols()));
-        dtos.addAll(safeFetch(alpacaQuoteSource, ingestionProperties.getUsSymbols()));
-        dtos.addAll(safeFetch(yahooFinanceQuoteSource, ingestionProperties.getUsSymbols()));
+        dtos.addAll(safeFetch(twMisQuoteSource, ingestionProperties.getTwSymbolCodes()));
+        dtos.addAll(safeFetch(fugleWebSocketQuoteSource, ingestionProperties.getTwSymbolCodes()));
+        dtos.addAll(safeFetch(alpacaQuoteSource, ingestionProperties.getUsSymbolCodes()));
+        dtos.addAll(safeFetch(yahooFinanceQuoteSource, ingestionProperties.getUsSymbolCodes()));
 
         Instant fetchedAt = Instant.now();
         List<RawQuote> entities = dtos.stream()
