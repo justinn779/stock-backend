@@ -9,14 +9,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class PriceController {
 
     private final PriceIngestionService priceIngestionService;
+    private final UsPriceIngestionService usPriceIngestionService;
 
-    public PriceController(PriceIngestionService priceIngestionService) {
+    public PriceController(PriceIngestionService priceIngestionService, UsPriceIngestionService usPriceIngestionService) {
         this.priceIngestionService = priceIngestionService;
+        this.usPriceIngestionService = usPriceIngestionService;
     }
 
     @GetMapping("/api/price/run")
     public List<PriceHistoryDto> run() {
         return priceIngestionService.ingestTwPriceHistory();
+    }
+
+    @GetMapping("/api/price/us/run")
+    public List<PriceHistoryDto> runUs() {
+        return usPriceIngestionService.ingestUsPriceHistory();
     }
 
     @GetMapping("/api/price/{code}/history")
