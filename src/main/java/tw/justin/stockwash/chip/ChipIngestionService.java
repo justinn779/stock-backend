@@ -21,12 +21,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import tw.justin.stockwash.persistence.ChipMetric;
 import tw.justin.stockwash.persistence.ChipMetricRepository;
+import tw.justin.stockwash.persistence.MarketChipSummary;
+import tw.justin.stockwash.persistence.MarketChipSummaryRepository;
 import tw.justin.stockwash.persistence.TrackedSymbol;
 import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 
 /**
  * 抓取台股個股籌碼面資料：三大法人買賣超（證交所 T86 日報）與融資融券餘額（證交所 OpenAPI MI_MARGN）。
  * 這兩個都是「集中市場」（上市）資料，上櫃/興櫃標的目前抓不到，籌碼面欄位會是 null。
+ * 同一次抓取順便把 T86／MI_MARGN 的「全市場」資料（不只自選股）加總成大盤籌碼彙總，
+ * 給智慧單的大盤層級條件用，不用額外多打一次外部 API。
  */
 @Service
 public class ChipIngestionService {
@@ -39,11 +43,14 @@ public class ChipIngestionService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final TrackedSymbolRepository trackedSymbolRepository;
     private final ChipMetricRepository chipMetricRepository;
+    private final MarketChipSummaryRepository marketChipSummaryRepository;
 
     public ChipIngestionService(TrackedSymbolRepository trackedSymbolRepository,
-            ChipMetricRepository chipMetricRepository) {
+            ChipMetricRepository chipMetricRepository,
+            MarketChipSummaryRepository marketChipSummaryRepository) {
         this.trackedSymbolRepository = trackedSymbolRepository;
         this.chipMetricRepository = chipMetricRepository;
+        this.marketChipSummaryRepository = marketChipSummaryRepository;
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
@@ -92,7 +99,38 @@ public class ChipIngestionService {
         }
         List<ChipMetric> saved = chipMetricRepository.saveAll(toSave);
         log.info("籌碼面資料更新完成，共 {} 筆（交易日 {}）", saved.size(), tradeDate);
+
+        saveMarketSummary(tradeDate, institutional.byCode().values(), marginByCode.values(), fetchedAt);
+
         return saved.stream().map(ChipMetricDto::from).toList();
+    }
+
+    private void saveMarketSummary(LocalDate tradeDate, java.util.Collection<InstitutionalRow> institutionalRows,
+            java.util.Collection<MarginRow> marginRows, Instant fetchedAt) {
+        if (institutionalRows.isEmpty() && marginRows.isEmpty()) {
+            return;
+        }
+        long foreignNet = 0;
+        long trustNet = 0;
+        long dealerNet = 0;
+        long institutionalNet = 0;
+        for (InstitutionalRow row : institutionalRows) {
+            foreignNet += row.foreignNet() != null ? row.foreignNet() : 0;
+            trustNet += row.trustNet() != null ? row.trustNet() : 0;
+            dealerNet += row.dealerNet() != null ? row.dealerNet() : 0;
+            institutionalNet += row.institutionalNet() != null ? row.institutionalNet() : 0;
+        }
+        long marginTotal = 0;
+        long marginChangeTotal = 0;
+        for (MarginRow row : marginRows) {
+            marginTotal += row.marginBalance() != null ? row.marginBalance() : 0;
+            marginChangeTotal += row.marginBalanceChange() != null ? row.marginBalanceChange() : 0;
+        }
+        marketChipSummaryRepository.deleteByMarketAndTradeDate("TW", tradeDate);
+        MarketChipSummary summary = new MarketChipSummary("TW", tradeDate, foreignNet, trustNet, dealerNet,
+                institutionalNet, marginTotal, marginChangeTotal, fetchedAt);
+        marketChipSummaryRepository.save(summary);
+        log.info("大盤籌碼彙總更新完成（交易日 {}）：外資合計 {}、融資餘額合計 {}", tradeDate, foreignNet, marginTotal);
     }
 
     private InstitutionalResult fetchInstitutionalNetBuy() {

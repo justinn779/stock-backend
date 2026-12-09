@@ -27,6 +27,10 @@ stockwash:
     base-url: https://mis.twse.com.tw/stock/api/getStockInfo.jsp
   fugle:
     api-key: ${FUGLE_API_KEY:}
+  telegram:
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+  scheduler:
+    enabled: ${STOCKWASH_SCHEDULER_ENABLED:true}
   cors:
     allowed-origins:
       - http://localhost:5173
