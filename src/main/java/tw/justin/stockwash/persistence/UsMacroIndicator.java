@@ -10,9 +10,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * 美股總經指標：領先（OECD 美國綜合領先指標）、同時（Philly Fed 同時經濟活動指數）、
- * 落後（失業率，典型落後指標）。沒有台灣國發會那種官方「景氣對策信號」燈號可用，
- * 單純呈現三項指數數值與月變動。
+ * 美股總經指標：領先（10 年期減 3 個月公債殖利率利差）、同時（OECD 美國工業生產指數）、
+ * 落後（OECD 美國失業率）。沒有台灣國發會那種官方「景氣對策信號」燈號可用，
+ * 單純呈現三項指數數值與月變動。欄位名稱沿用舊版（leading_index/coincident_index），
+ * 但 leading_index 實際存放的是殖利率利差（百分點），不是指數。
  */
 @Entity
 @Table(name = "us_macro_indicator")
