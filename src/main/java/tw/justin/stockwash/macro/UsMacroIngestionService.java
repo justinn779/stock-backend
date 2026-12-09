@@ -3,8 +3,6 @@ package tw.justin.stockwash.macro;
 import java.io.BufferedReader;
 import java.io.StringReader;
 import java.math.BigDecimal;
-import java.net.http.HttpClient;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -12,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.persistence.UsMacroIndicator;
 import tw.justin.stockwash.persistence.UsMacroIndicatorRepository;
 
@@ -38,15 +36,7 @@ public class UsMacroIngestionService {
 
     public UsMacroIngestionService(UsMacroIndicatorRepository usMacroIndicatorRepository) {
         this.usMacroIndicatorRepository = usMacroIndicatorRepository;
-        // FRED 的伺服器對 Java HttpClient 預設協商的 HTTP/2 連線常丟 RST_STREAM，強制走 HTTP/1.1 才穩定。
-        HttpClient httpClient = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(20));
-        this.restClient = RestClient.builder()
-                .requestFactory(requestFactory)
+        this.restClient = ExternalHttpClients.http1TimeoutBuilder()
                 .defaultHeader("User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
                 .build();

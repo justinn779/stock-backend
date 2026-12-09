@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tw.justin.stockwash.config.AlpacaProperties;
+import tw.justin.stockwash.config.ExternalHttpClients;
 
 /**
  * 透過 Alpaca Market Data API（免費方案為 IEX feed）抓取美股近即時報價。
@@ -28,7 +29,7 @@ public class AlpacaQuoteSource implements QuoteSource {
 
     public AlpacaQuoteSource(AlpacaProperties properties) {
         this.properties = properties;
-        this.restClient = RestClient.create();
+        this.restClient = ExternalHttpClients.timeoutBuilder().build();
     }
 
     @Override

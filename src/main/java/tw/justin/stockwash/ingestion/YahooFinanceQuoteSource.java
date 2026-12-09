@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import tw.justin.stockwash.config.ExternalHttpClients;
 
 /**
  * 美股第二來源，不需要金鑰：打 Yahoo Finance 非官方的 chart 端點，
@@ -20,7 +21,7 @@ public class YahooFinanceQuoteSource implements QuoteSource {
 
     private static final Logger log = LoggerFactory.getLogger(YahooFinanceQuoteSource.class);
 
-    private final RestClient restClient = RestClient.builder()
+    private final RestClient restClient = ExternalHttpClients.timeoutBuilder()
             .defaultHeader("User-Agent",
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
             .build();

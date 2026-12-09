@@ -20,6 +20,7 @@ import org.springframework.web.client.RestClient;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
+import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.persistence.TrackedSymbol;
 import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 import tw.justin.stockwash.persistence.UsChipMetric;
@@ -47,7 +48,7 @@ public class UsChipIngestionService {
             UsChipMetricRepository usChipMetricRepository) {
         this.trackedSymbolRepository = trackedSymbolRepository;
         this.usChipMetricRepository = usChipMetricRepository;
-        this.restClient = RestClient.builder().defaultHeader("User-Agent", USER_AGENT).build();
+        this.restClient = ExternalHttpClients.timeoutBuilder().defaultHeader("User-Agent", USER_AGENT).build();
     }
 
     public List<UsChipMetricDto> ingestUsChip() {

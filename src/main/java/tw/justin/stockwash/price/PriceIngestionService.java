@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.persistence.PriceHistory;
 import tw.justin.stockwash.persistence.PriceHistoryRepository;
 import tw.justin.stockwash.persistence.TrackedSymbol;
@@ -39,7 +40,7 @@ public class PriceIngestionService {
             PriceHistoryRepository priceHistoryRepository) {
         this.trackedSymbolRepository = trackedSymbolRepository;
         this.priceHistoryRepository = priceHistoryRepository;
-        this.restClient = RestClient.builder()
+        this.restClient = ExternalHttpClients.timeoutBuilder()
                 .defaultHeader("User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
                 .build();

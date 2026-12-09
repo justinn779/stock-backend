@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.persistence.PriceHistoryRepository;
 import tw.justin.stockwash.persistence.TrackedSymbol;
 import tw.justin.stockwash.persistence.TrackedSymbolRepository;
@@ -52,7 +53,7 @@ public class UsFundamentalIngestionService {
         this.trackedSymbolRepository = trackedSymbolRepository;
         this.usFundamentalMetricRepository = usFundamentalMetricRepository;
         this.priceHistoryRepository = priceHistoryRepository;
-        this.restClient = RestClient.builder().defaultHeader("User-Agent", USER_AGENT).build();
+        this.restClient = ExternalHttpClients.timeoutBuilder().defaultHeader("User-Agent", USER_AGENT).build();
     }
 
     public List<UsFundamentalMetricDto> ingestUsFundamentals() {
