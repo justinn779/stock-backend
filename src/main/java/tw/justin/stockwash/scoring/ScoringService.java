@@ -93,7 +93,12 @@ public class ScoringService {
             String action = combined.compareTo(BigDecimal.valueOf(0.3)) > 0 ? "BUY"
                     : combined.compareTo(BigDecimal.valueOf(-0.3)) < 0 ? "SELL"
                     : "HOLD";
-            horizons.add(new HorizonScore(horizon, combined, action, List.of(t, c, f, m)));
+            Map<String, BigDecimal> weights = new LinkedHashMap<>();
+            weights.put("TECHNICAL", BigDecimal.valueOf(w[0]));
+            weights.put("CHIP", BigDecimal.valueOf(w[1]));
+            weights.put("FUNDAMENTAL", BigDecimal.valueOf(w[2]));
+            weights.put("MACRO", BigDecimal.valueOf(w[3]));
+            horizons.add(new HorizonScore(horizon, combined, action, List.of(t, c, f, m), weights));
         }
         return new StandardScoreDto(code, market.toUpperCase(), horizons);
     }
@@ -403,13 +408,28 @@ public class ScoringService {
         return result;
     }
 
+    /**
+     * 把多個 -1/0/+1 子訊號平均成一個分數。曾經發生過說明文字只是把每個訊號的描述接起來，
+     * 沒有標出各自的正負貢獻，導致讀者看到「MACD柱狀圖翻正」卻發現分數是 0（其實是被其他訊號打平），
+     * 誤以為分數跟文字對不起來。現在每個子訊號後面會標註自己的 +1/0/-1，並在有多個子訊號時
+     * 附上「綜合平均」字樣，分數跟文字就能對得起來。
+     */
     private DimensionScore buildScore(String dimension, List<Double> signals, List<String> notes) {
         if (signals.isEmpty()) {
             return new DimensionScore(dimension, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), "資料不足");
         }
         double avg = signals.stream().mapToDouble(Double::doubleValue).average().orElse(0);
-        return new DimensionScore(dimension, BigDecimal.valueOf(avg).setScale(4, RoundingMode.HALF_UP),
-                String.join("、", notes));
+        List<String> annotated = new ArrayList<>();
+        for (int i = 0; i < notes.size(); i++) {
+            double s = signals.get(i);
+            String sign = s > 0 ? "+1" : s < 0 ? "-1" : "0";
+            annotated.add(notes.get(i) + "(" + sign + ")");
+        }
+        String rationale = String.join("、", annotated);
+        if (signals.size() > 1) {
+            rationale += String.format("，綜合平均 %.2f", avg);
+        }
+        return new DimensionScore(dimension, BigDecimal.valueOf(avg).setScale(4, RoundingMode.HALF_UP), rationale);
     }
 
     private static double clamp(double value, double min, double max) {
