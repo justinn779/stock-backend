@@ -122,6 +122,9 @@ public class TechnicalIndicatorStrategy implements SignalStrategy {
     /** 標準 EMA，第一個值用序列第一筆價格起手。 */
     private double[] ema(double[] values, int period) {
         double[] result = new double[values.length];
+        if (values.length == 0) {
+            return result;
+        }
         double multiplier = 2.0 / (period + 1);
         result[0] = values[0];
         for (int i = 1; i < values.length; i++) {
