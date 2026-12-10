@@ -1,0 +1,21 @@
+# PR 檢查：後端測試。失敗就不能合併。
+# 2026-12-10 從 stock repo 拆分出來，程式碼已搬到這個 repo 根目錄
+# （原本 backend/ 子資料夾的內容，用 git filter-repo 搬遷並改路徑）。
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: chmod +x ./mvnw
+      - run: ./mvnw test

@@ -1,0 +1,17 @@
+name: Deploy backend to Render
+
+# 打版本標籤才觸發（Agent Teams 的 G5 關卡），對應 stock repo 的
+# deploy-frontend.yml 規則。需要先在 Render 後台關閉 Auto-Deploy、建立
+# Deploy Hook，並把網址存成 GitHub Secret RENDER_DEPLOY_HOOK_URL。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"

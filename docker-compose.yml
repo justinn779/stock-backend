@@ -1,0 +1,18 @@
+# 本機測試環境用的 PostgreSQL，給 stock repo 的 .claude/scripts/start-staging.ps1 +
+# backend application-staging.yml 使用。不是正式環境（正式環境用 Render 代管的
+# Supabase PostgreSQL，連線設定在 Render 後台，不在這裡）。
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stockwash_staging
+      POSTGRES_USER: stockwash
+      POSTGRES_PASSWORD: stockwash
+    ports:
+      - "5432:5432"
+    volumes:
+      - stockwash_staging_pgdata:/var/lib/postgresql/data
+
+volumes:
+  stockwash_staging_pgdata:
