@@ -1,0 +1,20 @@
+# staging profile：給 QA 用 .claude/scripts/start-staging.ps1 啟動本機測試環境用，
+# 連線到 docker-compose.yml 啟動的本機 PostgreSQL（不是正式 Supabase）。
+# 帳密是本機開發用的固定值，不是機密（不會對外開放這個 port）。
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/stockwash_staging
+    username: stockwash
+    password: stockwash
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+stockwash:
+  cors:
+    allowed-origins:
+      - http://localhost:4173
+      - http://localhost:5173
