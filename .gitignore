@@ -35,3 +35,8 @@ build/
 ### VS Code ###
 .vscode/
 local-env.ps1
+
+### 打包輸出（scripts/package.ps1） ###
+/dist/
+/release/
+prod.env
