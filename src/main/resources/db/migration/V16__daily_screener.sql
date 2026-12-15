@@ -70,7 +70,7 @@ CREATE TABLE screener_prediction (
     short_score DECIMAL(7,4) NOT NULL,
     mid_score DECIMAL(7,4) NOT NULL,
     dimensions_json TEXT NOT NULL,
-    expected_move_pct DECIMAL(12,6) NOT NULL,
+    expected_move_pct DECIMAL(20,12) NOT NULL,
     CONSTRAINT uq_screener_prediction_code UNIQUE (data_date, direction, code),
     CONSTRAINT uq_screener_prediction_rank UNIQUE (data_date, direction, rank_no)
 );

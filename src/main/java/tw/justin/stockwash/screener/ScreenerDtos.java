@@ -41,7 +41,7 @@ public final class ScreenerDtos {
 
         static Signal from(ScreenerStore.Prediction p) {
             return new Signal(p.rank(), p.code(), p.name(), "TW", p.exchange(), p.direction(), p.signalClose(),
-                    p.shortScore(), p.midScore(), p.dimensions(), p.expectedMovePct());
+                    p.shortScore(), p.midScore(), p.dimensions(), displayPct(p.expectedMovePct()));
         }
     }
 
@@ -58,7 +58,7 @@ public final class ScreenerDtos {
             OutcomeJudge.Outcome o = p.outcome();
             OutcomeJudge.DailyBar bar = o == null ? null : o.bar();
             return new PredictionItem(p.dataDate(), p.direction(), p.rank(), p.code(), p.name(), p.exchange(),
-                    p.strategyVersion(), p.signalClose(), p.expectedMovePct(), p.status(),
+                    p.strategyVersion(), p.signalClose(), displayPct(p.expectedMovePct()), p.status(),
                     o == null || o.reason() == null ? null : o.reason().name(), p.outcomeDate(),
                     bar == null ? null : bar.open(), o == null ? null : o.target(), o == null ? null : o.stop(),
                     bar == null ? null : bar.high(), bar == null ? null : bar.low(), bar == null ? null : bar.close(),
@@ -83,5 +83,10 @@ public final class ScreenerDtos {
 
     public record RunResponse(long id, LocalDate dataDate, String status, String step, String failedSource,
             String notification, String startedAt, String finishedAt) {
+    }
+
+    /** 內部保留 12 位小數計算目標價，對外顯示 6 位。 */
+    private static BigDecimal displayPct(BigDecimal value) {
+        return value.setScale(6, java.math.RoundingMode.HALF_UP);
     }
 }

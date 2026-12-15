@@ -16,7 +16,7 @@ final class PriceMath {
 
     /**
      * 預計漲跌幅（%）= 0.5 × ATR14 ÷ 收盤價。ATR14 是最近 14 個交易日 True Range 的簡單平均。
-     * 存到小數 6 位，讓目標價用存下的值重算也能對得上。
+     * 保留小數 12 位，目標價和停損價最後才四捨五入；API 只顯示 6 位。
      *
      * @param newestFirst 由新到舊，至少 15 筆（第 14 天需要前一天的收盤價）
      */
@@ -30,7 +30,7 @@ final class PriceMath {
         }
         BigDecimal close = newestFirst.get(0).getClosePrice();
         return sum.multiply(BigDecimal.valueOf(50))
-                .divide(close.multiply(BigDecimal.valueOf(ATR_DAYS)), 6, RoundingMode.HALF_UP);
+                .divide(close.multiply(BigDecimal.valueOf(ATR_DAYS)), 12, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal trueRange(PriceHistory bar, BigDecimal previousClose) {

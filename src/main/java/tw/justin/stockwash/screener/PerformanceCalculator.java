@@ -24,7 +24,7 @@ final class PerformanceCalculator {
     }
 
     /**
-     * 累計：對照組只計入該方向有選出股票的日子，並用當天選出的檔數加權。
+     * 累計：對照組只計入該方向有選出股票的日子，並用選出股票中結果日有成交的檔數加權，和 dailyHitRate 的樣本一致。
      * 否則選得多和選得少的日子權重不同，兩個比例不能比較。
      */
     static ScreenerDtos.Stats summary(List<Group> groups) {
@@ -33,10 +33,10 @@ final class PerformanceCalculator {
         int sample = 0;
         for (Group group : groups) {
             ScreenerStore.Control c = group.control();
-            int selected = group.predictions().size();
-            if (c == null || selected == 0 || c.controlSample() == 0) {
+            if (c == null || c.selectedSample() == 0 || c.controlSample() == 0) {
                 continue;
             }
+            int selected = c.selectedSample();
             weighted = weighted.add(BigDecimal.valueOf((long) c.controlHit() * selected)
                     .divide(BigDecimal.valueOf(c.controlSample()), 12, RoundingMode.HALF_UP));
             weight += selected;

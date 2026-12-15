@@ -17,7 +17,10 @@ import tw.justin.stockwash.persistence.MacroIndicatorRepository;
 import tw.justin.stockwash.persistence.PriceHistory;
 import tw.justin.stockwash.scoring.TwScoringInput;
 
-/** 一次讀取多檔股票「到某一天為止」的評分資料，筆數和 /api/scoring 相同。 */
+/**
+ * 一次讀取多檔股票「到某一天為止」的評分資料，筆數和 /api/scoring 相同。
+ * 只讀計算用到的欄位，其他欄位留空，因為資料庫每月的傳輸量有上限。
+ */
 @Repository
 public class TwScoringDataLoader {
 
@@ -32,16 +35,15 @@ public class TwScoringDataLoader {
     /** 國發會的景氣指標沒有逐日版本，一律用目前最新的。 */
     public List<TwScoringInput> load(Collection<String> codes, LocalDate asOf) {
         Map<String, List<PriceHistory>> prices = prices(codes, asOf, TwScoringInput.PRICE_ROWS);
-        Map<String, List<ChipMetric>> chips = latest("chip_metric", "trade_date", TwScoringInput.CHIP_ROWS, codes,
+        Map<String, List<ChipMetric>> chips = latest("chip_metric", "trade_date",
+                "institutional_net_shares, margin_balance_change", TwScoringInput.CHIP_ROWS, codes,
                 asOf, (rs, i) -> new ChipMetric(rs.getString("code"), rs.getObject("trade_date", LocalDate.class),
-                        rs.getObject("foreign_net_shares", Long.class), rs.getObject("trust_net_shares", Long.class),
-                        rs.getObject("dealer_net_shares", Long.class),
-                        rs.getObject("institutional_net_shares", Long.class),
-                        rs.getObject("margin_balance", Long.class), rs.getObject("margin_balance_change", Long.class),
-                        rs.getObject("short_balance", Long.class), rs.getObject("short_balance_change", Long.class),
-                        Instant.EPOCH),
+                        null, null, null, rs.getObject("institutional_net_shares", Long.class), null,
+                        rs.getObject("margin_balance_change", Long.class), null, null, Instant.EPOCH),
                 ChipMetric::getCode);
-        Map<String, List<FundamentalMetric>> fundamentals = latest("fundamental_metric", "as_of_date", 1, codes, asOf,
+        Map<String, List<FundamentalMetric>> fundamentals = latest("fundamental_metric", "as_of_date",
+                "pe_ratio, dividend_yield, pb_ratio, revenue_year_month, monthly_revenue, revenue_mom_pct, revenue_yoy_pct",
+                1, codes, asOf,
                 (rs, i) -> new FundamentalMetric(rs.getString("code"), rs.getObject("as_of_date", LocalDate.class),
                         rs.getBigDecimal("pe_ratio"), rs.getBigDecimal("dividend_yield"), rs.getBigDecimal("pb_ratio"),
                         rs.getString("revenue_year_month"), rs.getObject("monthly_revenue", Long.class),
@@ -52,16 +54,16 @@ public class TwScoringDataLoader {
                 chips.getOrDefault(code, List.of()), fundamentals.getOrDefault(code, List.of()), macros)).toList();
     }
 
-    /** 每檔最近 rows 筆日線，由新到舊。 */
+    /** 每檔最近 rows 筆日線，由新到舊。沒有讀取成交量。 */
     public Map<String, List<PriceHistory>> prices(Collection<String> codes, LocalDate asOf, int rows) {
-        return latest("price_history", "trade_date", rows, codes, asOf,
+        return latest("price_history", "trade_date", "open_price, high_price, low_price, close_price", rows, codes, asOf,
                 (rs, i) -> new PriceHistory(rs.getString("code"), rs.getObject("trade_date", LocalDate.class),
                         rs.getBigDecimal("open_price"), rs.getBigDecimal("high_price"), rs.getBigDecimal("low_price"),
-                        rs.getBigDecimal("close_price"), rs.getObject("volume", Long.class), Instant.EPOCH),
+                        rs.getBigDecimal("close_price"), null, Instant.EPOCH),
                 PriceHistory::getCode);
     }
 
-    private <T> Map<String, List<T>> latest(String table, String dateColumn, int rows, Collection<String> codes,
+    private <T> Map<String, List<T>> latest(String table, String dateColumn, String columns, int rows, Collection<String> codes,
             LocalDate asOf, RowMapper<T> mapper, java.util.function.Function<T, String> codeOf) {
         if (codes.isEmpty()) {
             return Map.of();
@@ -69,7 +71,7 @@ public class TwScoringDataLoader {
         List<Object> args = new ArrayList<>(codes);
         args.add(asOf);
         args.add(rows);
-        String sql = "SELECT * FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY code ORDER BY " + dateColumn
+        String sql = "SELECT code, " + dateColumn + ", " + columns + " FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY code ORDER BY " + dateColumn
                 + " DESC) AS rn FROM " + table + " t WHERE code IN ("
                 + String.join(",", Collections.nCopies(codes.size(), "?")) + ") AND " + dateColumn
                 + " <= ?) ranked WHERE rn <= ? ORDER BY code, rn";
