@@ -36,6 +36,12 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Stage release -Id 
 
 正式部署一律手動，步驟在部署檔裡的 `DEPLOY.md`。
 
+## 每日訊號篩選
+
+`POST /api/screener/runs` 觸發一次（需要憑證，環境變數 `STOCKWASH_SCREENER_TRIGGER_TOKEN`；沒設定就拒絕所有觸發），工作在背景執行，
+用 `GET /api/screener/runs/{id}` 查進度。正式環境由 `.github/workflows/daily-screener.yml` 在平日晚上觸發。
+第一次執行會補 180 個交易日的歷史，每個來源的每一天存檔一次，中斷後再觸發會接著做。
+
 ## 固定資料模式（QA）
 
 所有外部來源（證交所、櫃買中心、Yahoo、國發會、Telegram）改連假服務 `qa/fake-sources/server.py`，
