@@ -18,8 +18,25 @@ $env:PATH = "$env:JAVA_HOME/bin;$env:PATH"
 ./mvnw.cmd spring-boot:run
 ```
 
-本機測試環境（PostgreSQL）：`docker compose up -d`，詳見 `stock` repo 的
-`.claude/scripts/start-staging.ps1`。
+## 打包與測試環境
 
-部署：合併到 `main` 不會自動上線，打版本標籤（`v*`）才會觸發
-`.github/workflows/deploy-backend.yml` 部署到 Render。
+前端 repo 要放在旁邊的 `../stock`，也可以用 `-FrontendRepo` 指定。
+
+```powershell
+# 把 React build 包進 jar，輸出到 dist/<編號>/，並印出 SHA-256
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Stage jar -Id 003
+
+# QA 的 Docker 測試環境（全新 PostgreSQL + 這個 jar）：http://localhost:18080
+powershell -ExecutionPolicy Bypass -File scripts/qa-env.ps1 -Action up -Id 003 -Sha256 <SHA-256>
+powershell -ExecutionPolicy Bypass -File scripts/qa-env.ps1 -Action down
+
+# QA 通過後，用同一個 jar 做成部署檔 release/*.zip
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Stage release -Id 003 -TestedSha256 <SHA-256>
+```
+
+正式部署一律手動，步驟在部署檔裡的 `DEPLOY.md`。
+
+## 目前的雲端部署
+
+Render 上的原型仍是前後端分開：推送版本標籤（`v*`）會觸發
+`.github/workflows/deploy-backend.yml`。合併到 `main` 不會上線。

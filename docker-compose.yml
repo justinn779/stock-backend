@@ -1,5 +1,5 @@
-# 本機測試環境用的 PostgreSQL，給 stock repo 的 .claude/scripts/start-staging.ps1 +
-# backend application-staging.yml 使用。不是正式環境（正式環境用 Render 代管的
+# 本機測試環境用的 PostgreSQL，給開發時手動搭配
+# application-staging.yml 使用（QA 用的是 docker-compose.qa.yml）。不是正式環境（正式環境用 Render 代管的
 # Supabase PostgreSQL，連線設定在 Render 後台，不在這裡）。
 services:
   postgres:

@@ -1,0 +1,35 @@
+# QA 測試環境，由 scripts/qa-env.ps1 啟動。用 prod profile 跑打包好的 jar，盡量接近正式環境。
+# 帳密是只在本機使用的固定值；資料庫不對外開 port，每次啟動都是空的。
+name: stock-qa
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: stockwash_qa
+      POSTGRES_USER: stockwash
+      POSTGRES_PASSWORD: stockwash
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U stockwash -d stockwash_qa"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    image: eclipse-temurin:17-jre
+    command: ["java", "-jar", "/app/app.jar"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/stockwash_qa
+      SPRING_DATASOURCE_USERNAME: stockwash
+      SPRING_DATASOURCE_PASSWORD: stockwash
+      STOCKWASH_CORS_ALLOWED_ORIGINS: http://localhost:18080
+      STOCKWASH_SCHEDULER_ENABLED: "false"
+      TZ: Asia/Taipei
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - "${QA_JAR_DIR}:/app:ro"

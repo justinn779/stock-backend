@@ -1,4 +1,4 @@
-# staging profile：給 QA 用 .claude/scripts/start-staging.ps1 啟動本機測試環境用，
+# staging profile：開發時手動用 PostgreSQL 跑後端用（QA 用的是 docker-compose.qa.yml），
 # 連線到 docker-compose.yml 啟動的本機 PostgreSQL（不是正式 Supabase）。
 # 帳密是本機開發用的固定值，不是機密（不會對外開放這個 port）。
 spring:
