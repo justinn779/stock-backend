@@ -1,5 +1,7 @@
 package tw.justin.stockwash.config;
 
+import java.net.CookieManager;
+import java.net.CookiePolicy;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -19,7 +21,19 @@ public final class ExternalHttpClients {
     }
 
     public static RestClient.Builder timeoutBuilder() {
-        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+        return builder(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build());
+    }
+
+    /** 證交所要先取得首頁 cookie 才會回覆真正的資料，所以需要保留 cookie 的版本。 */
+    public static RestClient.Builder cookieBuilder() {
+        return builder(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
+                .connectTimeout(CONNECT_TIMEOUT)
+                .build());
+    }
+
+    private static RestClient.Builder builder(HttpClient httpClient) {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(READ_TIMEOUT);
         return RestClient.builder().requestFactory(requestFactory);

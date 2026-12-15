@@ -160,6 +160,7 @@ class State:
         self.folder = folder
         self.lock = threading.Lock()
         self.stamp = None
+        self.checked_at = 0.0
         self.fixtures = None
         self.faults = None  # None 代表使用 faults.csv；用控制介面設定後以這裡為準
         self.messages = []
@@ -167,13 +168,16 @@ class State:
         self.subscriber = True
 
     def load(self):
-        """檔案有變動就重新讀取，QA 改 CSV 不必重啟。"""
+        """檔案有變動就重新讀取，QA 改 CSV 不必重啟。每秒最多檢查一次，掛載的資料夾查詢很慢。"""
         with self.lock:
+            if self.fixtures and time.monotonic() - self.checked_at < 1:
+                return self.fixtures
             files = sorted(self.folder.glob("*.csv"))
             stamp = [(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files]
             if stamp != self.stamp:
                 self.fixtures = Fixtures(self.folder)
                 self.stamp = stamp
+            self.checked_at = time.monotonic()
             return self.fixtures
 
     def fault(self, source, day=None):
@@ -345,14 +349,25 @@ REVENUE = {
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    wbufsize = -1  # 標頭和內容一起送出，補歷史時有上千個請求
     state = None
 
     def do_GET(self):
         self.handle_request(None)
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        self.handle_request(self.rfile.read(length))
+        self.handle_request(self.read_body())
+
+    def read_body(self):
+        if self.headers.get("Transfer-Encoding", "").lower() != "chunked":
+            return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = b""
+        while size := int(self.rfile.readline().split(b";")[0], 16):
+            body += self.rfile.read(size)
+            self.rfile.readline()
+        self.rfile.readline()
+        return body
 
     def do_PUT(self):
         self.do_POST()

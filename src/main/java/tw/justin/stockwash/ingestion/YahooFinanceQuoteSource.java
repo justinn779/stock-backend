@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tw.justin.stockwash.config.ExternalHttpClients;
+import tw.justin.stockwash.config.SourceProperties;
 
 /**
  * 美股第二來源，不需要金鑰：打 Yahoo Finance 非官方的 chart 端點，
@@ -26,6 +27,11 @@ public class YahooFinanceQuoteSource implements QuoteSource {
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
             .build();
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final String baseUrl;
+
+    public YahooFinanceQuoteSource(SourceProperties sources) {
+        this.baseUrl = sources.yahooBaseUrl();
+    }
 
     @Override
     public String sourceName() {
@@ -47,7 +53,7 @@ public class YahooFinanceQuoteSource implements QuoteSource {
     private RawQuoteDto fetchOne(String symbol) {
         try {
             String body = restClient.get()
-                    .uri("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", symbol)
+                    .uri(baseUrl + "/v8/finance/chart/{symbol}", symbol)
                     .retrieve()
                     .body(String.class);
             JsonNode root = objectMapper.readTree(body);

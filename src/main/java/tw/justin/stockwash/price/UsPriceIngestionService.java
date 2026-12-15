@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import tw.justin.stockwash.config.ExternalHttpClients;
+import tw.justin.stockwash.config.SourceProperties;
 import tw.justin.stockwash.persistence.PriceHistory;
 import tw.justin.stockwash.persistence.PriceHistoryRepository;
 import tw.justin.stockwash.persistence.TrackedSymbol;
@@ -32,9 +33,11 @@ public class UsPriceIngestionService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final TrackedSymbolRepository trackedSymbolRepository;
     private final PriceHistoryRepository priceHistoryRepository;
+    private final String yahooBaseUrl;
 
     public UsPriceIngestionService(TrackedSymbolRepository trackedSymbolRepository,
-            PriceHistoryRepository priceHistoryRepository) {
+            PriceHistoryRepository priceHistoryRepository, SourceProperties sources) {
+        this.yahooBaseUrl = sources.yahooBaseUrl();
         this.trackedSymbolRepository = trackedSymbolRepository;
         this.priceHistoryRepository = priceHistoryRepository;
         this.restClient = ExternalHttpClients.timeoutBuilder()
@@ -64,7 +67,7 @@ public class UsPriceIngestionService {
         List<PriceHistory> rows = new ArrayList<>();
         try {
             String body = restClient.get()
-                    .uri("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d", code)
+                    .uri(yahooBaseUrl + "/v8/finance/chart/{symbol}?range=6mo&interval=1d", code)
                     .retrieve()
                     .body(String.class);
             JsonNode result = objectMapper.readTree(body).path("chart").path("result");

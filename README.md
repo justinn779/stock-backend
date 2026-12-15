@@ -56,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File scripts/qa-env.ps1 -Action time -Now 20
 
 ### 資料檔
 
-UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開頭是註解。修改後下一次請求就會生效，不必重啟。
+UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開頭是註解。修改後約 1 秒生效，不必重啟。
 `stocks.csv` 和 `prices.csv` 必填，其他檔案沒有就當作沒有資料。格式有錯時，來源會回 500，原因在 `sources` 容器的 log。
 
 共同規則：
