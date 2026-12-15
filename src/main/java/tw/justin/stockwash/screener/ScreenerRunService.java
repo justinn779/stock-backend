@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tw.justin.stockwash.market.MarketHttpClient;
 import tw.justin.stockwash.market.TwDates;
 
 /** 觸發每日篩選：決定資料日、確保同時只有一個工作，並在背景執行。 */
@@ -44,18 +45,21 @@ public class ScreenerRunService {
     private final ScreenerRunStore runStore;
     private final ScreenerStore store;
     private final ScreenerProperties properties;
+    private final MarketHttpClient marketHttp;
     private final Clock clock;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> daemon(r, "screener"));
     private final ScheduledExecutorService heartbeats = Executors
             .newSingleThreadScheduledExecutor(r -> daemon(r, "screener-heartbeat"));
     private volatile String currentOwner;
+    private volatile boolean stopping;
 
     public ScreenerRunService(ScreenerJob job, ScreenerRunStore runStore, ScreenerStore store,
-            ScreenerProperties properties, Clock clock) {
+            ScreenerProperties properties, MarketHttpClient marketHttp, Clock clock) {
         this.job = job;
         this.runStore = runStore;
         this.store = store;
         this.properties = properties;
+        this.marketHttp = marketHttp;
         this.clock = clock;
     }
 
@@ -125,7 +129,8 @@ public class ScreenerRunService {
             }
         };
         try {
-            ScreenerJob.Result result = job.run(run.id(), run.dataDate(), progress);
+            ScreenerJob.Result result = marketHttp
+                    .patiently(() -> job.run(run.id(), run.dataDate(), progress));
             runStore.finish(run.id(), result.status(), result.failedSource(), result.detail(), Instant.now(clock));
             if (result.failedSource() == null) {
                 log.info("每日篩選結束：{} {}", run.dataDate(), result.status());
@@ -136,6 +141,11 @@ public class ScreenerRunService {
         } catch (LockLostException e) {
             log.warn("每日篩選停止（執行編號 {}）：{}", run.id(), e.getMessage());
         } catch (Throwable e) { // 包含 OutOfMemoryError，否則紀錄會一直停在 RUNNING
+            if (stopping) {
+                // 保留 RUNNING，排程才會重新觸發並接手；寫成 FAILED 就不會再試
+                log.warn("每日篩選因服務關閉而中斷（執行編號 {}）", run.id());
+                return;
+            }
             log.error("每日篩選失敗（執行編號 {}）", run.id(), e);
             runStore.finish(run.id(), ScreenerRunStore.Status.FAILED, null, e.toString(), Instant.now(clock));
         } finally {
@@ -156,6 +166,7 @@ public class ScreenerRunService {
     /** 正常關閉時立刻放掉鎖，下一個實例不必等 10 分鐘。 */
     @PreDestroy
     void shutdown() {
+        stopping = true;
         String owner = currentOwner;
         if (owner != null) {
             log.warn("服務關閉，每日篩選中斷，下次觸發會從已存好的進度繼續");

@@ -30,5 +30,7 @@ services:
       STOCKWASH_MACRO_DATASET_URL: http://sources:8090/macro/dataset
       STOCKWASH_TELEGRAM_BASE_URL: http://sources:8090/telegram
       STOCKWASH_SOURCE_REQUEST_INTERVAL: 0s
+      # 正式環境會等 5 分鐘以上，測試來源故障時不必等那麼久
+      STOCKWASH_SOURCE_RETRY_DELAYS: "${QA_RETRY_DELAYS:-0s,0s}"
       STOCKWASH_SCREENER_STALE_AFTER: "${QA_STALE_AFTER:-10m}"
       TELEGRAM_BOT_TOKEN: qa-fake-bot

@@ -256,7 +256,7 @@ public class MarketDataService {
 
     // ---------------------------------------------------------------- 自選股裡的非普通股 ----
 
-    /** 自選股的 ETF 等標的，如果在當天資料存好之後才加入，全市場資料裡不會有它，這裡單獨補上。 */
+    /** 自選股的 ETF、存託憑證等標的，如果在當天資料存好之後才加入，全市場資料裡不會有它，這裡單獨補上。 */
     public synchronized void fillTrackedExtras(LocalDate date) {
         List<String> extras = trackedCodes().stream().filter(code -> !TwCodes.isCommonStock(code)).toList();
         Set<String> existing = store.existingCodes("price_history", "trade_date", date, extras);
@@ -280,6 +280,22 @@ public class MarketDataService {
                 store.writeMargin(date, client.margin(exchange, date, found::contains, row -> {
                 }));
             }
+            if (store.isComplete(MarketSource.valuation(exchange), date)) {
+                store.writeFundamentals(date,
+                        merge(client.valuations(exchange, date, found::contains), revenuesOf(exchange, found)));
+            }
+        }
+    }
+
+    /** 存託憑證有月營收，ETF 沒有。 */
+    private List<MarketRows.Revenue> revenuesOf(Exchange exchange, Set<String> codes) {
+        try {
+            return client.revenues(exchange, codes::contains);
+        } catch (SourceException e) {
+            if (e.kind() == SourceException.Kind.NO_DATA) {
+                return List.of();
+            }
+            throw e;
         }
     }
 

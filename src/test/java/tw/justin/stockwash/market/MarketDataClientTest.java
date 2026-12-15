@@ -173,7 +173,8 @@ class MarketDataClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "2330,true", "6488,true", "0050,false", "00679B,false", "2881A,false", "910322,false", "030001,false" })
+    @CsvSource({ "2330,true", "6488,true", "0050,false", "00679B,false", "2881A,false", "910322,false", "9103,false", "9136,false", "9921,true", "1910,true",
+            "030001,false" })
     void commonStockCodes(String code, boolean expected) {
         assertThat(TwCodes.isCommonStock(code)).isEqualTo(expected);
     }

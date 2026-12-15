@@ -1,13 +1,17 @@
 package tw.justin.stockwash.market;
 
+import jakarta.annotation.PreDestroy;
 import java.net.URI;
+import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.config.SourceProperties;
 
@@ -16,16 +20,22 @@ import tw.justin.stockwash.config.SourceProperties;
 public class MarketHttpClient {
 
     private static final Logger log = LoggerFactory.getLogger(MarketHttpClient.class);
-    private static final int ATTEMPTS = 3;
 
     private final RestClient restClient;
     private final SourceProperties sources;
     private final Map<String, Long> lastRequestAt = new HashMap<>();
+    private final ThreadLocal<Boolean> patient = ThreadLocal.withInitial(() -> false);
     private boolean twseCookieReady;
+    private volatile boolean stopping;
 
+    @Autowired
     public MarketHttpClient(SourceProperties sources) {
+        this(sources, ExternalHttpClients.cookieBuilder());
+    }
+
+    MarketHttpClient(SourceProperties sources, RestClient.Builder builder) {
         this.sources = sources;
-        this.restClient = ExternalHttpClients.cookieBuilder()
+        this.restClient = builder
                 .defaultHeader("User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
                 .build();
@@ -43,9 +53,20 @@ public class MarketHttpClient {
         return get(source, sources.tpexBaseUrl(), path, false);
     }
 
+    /** 在這個範圍內的請求改用較久的重試。只給背景執行的每日篩選用，沒有人在等它回應。 */
+    public <T> T patiently(Supplier<T> work) {
+        patient.set(true);
+        try {
+            return work.get();
+        } finally {
+            patient.remove();
+        }
+    }
+
     private synchronized byte[] get(MarketSource source, String baseUrl, String path, boolean needsCookie) {
-        String reason = "";
-        for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+        List<Duration> delays = patient.get() ? sources.retryDelays() : sources.shortRetryDelays();
+        for (int attempt = 1;; attempt++) {
+            String reason;
             try {
                 if (needsCookie && !twseCookieReady) {
                     // 沒有首頁的 cookie 會被當成機器人，回覆假的「查無資料」
@@ -57,13 +78,39 @@ public class MarketHttpClient {
                     return body;
                 }
                 reason = "回應是空的";
-            } catch (RestClientException e) {
-                reason = e.getMessage();
+            } catch (RuntimeException e) {
+                // 不能只攔 RestClientException：讀取途中逾時，關閉壓縮串流時會丟出 NullPointerException
+                if (interrupted(e)) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("請求 " + source + " 時被中斷", e);
+                }
+                reason = e.toString();
                 twseCookieReady = twseCookieReady && !needsCookie;
             }
-            log.warn("{} 第 {} 次請求失敗：{}", source, attempt, reason);
+            if (attempt > delays.size()) {
+                log.warn("{} 第 {} 次請求失敗，不再重試：{}", source, attempt, reason);
+                throw new SourceException(source, SourceException.Kind.FAILED, reason);
+            }
+            Duration delay = delays.get(attempt - 1);
+            log.warn("{} 第 {} 次請求失敗，{} 秒後重試：{}", source, attempt, delay.toSeconds(), reason);
+            sleep(delay.toMillis());
         }
-        throw new SourceException(source, SourceException.Kind.FAILED, reason);
+    }
+
+    /** JDK 在讀取回應內容時會吞掉中斷訊號，所以服務關閉時要另外記下來，才不會繼續重試。 */
+    @PreDestroy
+    void stop() {
+        stopping = true;
+    }
+
+    /** 服務關閉時執行緒會被中斷，這不是來源的問題。 */
+    private boolean interrupted(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException) {
+                return true;
+            }
+        }
+        return stopping || Thread.currentThread().isInterrupted();
     }
 
     private byte[] request(String baseUrl, String path) {
@@ -84,11 +131,15 @@ public class MarketHttpClient {
         if (waitMillis <= 0) {
             return;
         }
+        sleep(waitMillis);
+    }
+
+    private static void sleep(long millis) {
         try {
-            Thread.sleep(waitMillis);
+            Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("等待請求間隔時被中斷", e);
+            throw new IllegalStateException("等待下一次請求時被中斷", e);
         }
     }
 }

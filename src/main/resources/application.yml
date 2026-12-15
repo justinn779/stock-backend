@@ -39,6 +39,10 @@ stockwash:
     telegram-base-url: ${STOCKWASH_TELEGRAM_BASE_URL:https://api.telegram.org}
     # 同一個網站兩次請求的最短間隔，避免被封鎖
     request-interval: ${STOCKWASH_SOURCE_REQUEST_INTERVAL:3s}
+    # 每日篩選的重試：第一次失敗後共等 310 秒、最多 6 次，撐過來源幾分鐘的短暫異常
+    retry-delays: ${STOCKWASH_SOURCE_RETRY_DELAYS:10s,20s,40s,80s,160s}
+    # 網頁按鈕和盤後排程的重試
+    short-retry-delays: 1s,2s
   # 固定「現在時間」（台北時間，例如 2026-12-14T22:07），只給 QA 用，正式環境不可設定
   fixed-now: ${STOCKWASH_FIXED_NOW:}
   screener:

@@ -208,6 +208,43 @@ class ScreenerFlowTest {
                         jsonPath("$.horizons[?(@.horizon == 'SHORT')].score").value(first.get(0).shortScore().doubleValue()));
     }
 
+    /** 存託憑證和 2330 的走勢、籌碼完全相同，如果當成普通股一定會入選。 */
+    @Test
+    void trackedDepositaryReceiptIsStoredAndScoredButNotScanned() throws Exception {
+        doAnswer(call -> {
+            LocalDate date = call.getArgument(1);
+            requirePublished(MarketSource.TWSE_PRICE, date);
+            return List.of(price("2330", date, 1, 1_000_000), price("9105", date, 1, 1_000_000)).stream()
+                    .filter(row -> call.<java.util.function.Predicate<String>>getArgument(2).test(row.code())).toList();
+        }).when(client).prices(eq(Exchange.TWSE), any(), any());
+        doAnswer(call -> List.of(new MarketRows.Institutional("2330", 5000, 0, 0, 5000),
+                new MarketRows.Institutional("9105", 5000, 0, 0, 5000)).stream()
+                .filter(row -> call.<java.util.function.Predicate<String>>getArgument(2).test(row.code())).toList())
+                .when(client).institutional(eq(Exchange.TWSE), any(), any(), any());
+        jdbc.update("DELETE FROM tracked_symbol WHERE code = '9105'");
+        mvc.perform(post("/api/symbols").contentType("application/json")
+                .content("{\"code\":\"9105\",\"market\":\"TW\",\"nameZh\":\"泰金寶-DR\",\"nameEn\":\"\"}"))
+                .andExpect(status().is2xxSuccessful());
+        try {
+            trigger();
+            now("2026-12-15T22:07");
+            trigger();
+        } finally {
+            jdbc.update("DELETE FROM tracked_symbol WHERE code = '9105'");
+        }
+
+        ScreenerStore.Day day = store.day(MONDAY).orElseThrow();
+        assertThat(List.of(day.scannedTwse(), day.scannedTpex(), day.eligibleCount())).containsExactly(1, 1, 2);
+        assertThat(store.predictions(MONDAY)).extracting(ScreenerStore.Prediction::code).containsExactly("2330",
+                "6488");
+        assertThat(store.controls(null, null)).extracting(ScreenerStore.Control::controlSample).containsOnly(2);
+
+        double score = store.predictions(TUESDAY).get(0).shortScore().doubleValue();
+        mvc.perform(get("/api/scoring/9105").param("market", "TW")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dataDate").value("2026-12-15"))
+                .andExpect(jsonPath("$.horizons[?(@.horizon == 'SHORT')].score").value(score));
+    }
+
     @Test
     void anyMissingSourceBlocksPublishing() throws Exception {
         publishedUpTo = MONDAY.minusDays(1);
