@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,17 +26,20 @@ public class MarketHttpClient {
     private final RestClient restClient;
     private final SourceProperties sources;
     private final Map<String, Long> lastRequestAt = new HashMap<>();
-    private final ThreadLocal<Boolean> patient = ThreadLocal.withInitial(() -> false);
+    private final MarketLock lock;
+    /** 有值代表使用較久的重試；回傳 true 時放棄等待。 */
+    private final ThreadLocal<BooleanSupplier> patient = new ThreadLocal<>();
     private boolean twseCookieReady;
     private volatile boolean stopping;
 
     @Autowired
-    public MarketHttpClient(SourceProperties sources) {
-        this(sources, ExternalHttpClients.cookieBuilder());
+    public MarketHttpClient(SourceProperties sources, MarketLock lock) {
+        this(sources, lock, ExternalHttpClients.cookieBuilder());
     }
 
-    MarketHttpClient(SourceProperties sources, RestClient.Builder builder) {
+    MarketHttpClient(SourceProperties sources, MarketLock lock, RestClient.Builder builder) {
         this.sources = sources;
+        this.lock = lock;
         this.restClient = builder
                 .defaultHeader("User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -53,9 +58,14 @@ public class MarketHttpClient {
         return get(source, sources.tpexBaseUrl(), path, false);
     }
 
-    /** 在這個範圍內的請求改用較久的重試。只給背景執行的每日篩選用，沒有人在等它回應。 */
+    /** 在這個範圍內的請求改用較久的重試。只給背景工作用，沒有人在等它回應。 */
     public <T> T patiently(Supplier<T> work) {
-        patient.set(true);
+        return patiently(work, () -> false);
+    }
+
+    /** @param cancelled 等待重試時每秒檢查一次，true 就丟出 {@link CancellationException}，不必等到重試結束 */
+    public <T> T patiently(Supplier<T> work, BooleanSupplier cancelled) {
+        patient.set(cancelled);
         try {
             return work.get();
         } finally {
@@ -63,8 +73,13 @@ public class MarketHttpClient {
         }
     }
 
-    private synchronized byte[] get(MarketSource source, String baseUrl, String path, boolean needsCookie) {
-        List<Duration> delays = patient.get() ? sources.retryDelays() : sources.shortRetryDelays();
+    private byte[] get(MarketSource source, String baseUrl, String path, boolean needsCookie) {
+        return lock.call(() -> getLocked(source, baseUrl, path, needsCookie));
+    }
+
+    private byte[] getLocked(MarketSource source, String baseUrl, String path, boolean needsCookie) {
+        BooleanSupplier cancelled = patient.get();
+        List<Duration> delays = cancelled != null ? sources.retryDelays() : sources.shortRetryDelays();
         for (int attempt = 1;; attempt++) {
             String reason;
             try {
@@ -93,7 +108,17 @@ public class MarketHttpClient {
             }
             Duration delay = delays.get(attempt - 1);
             log.warn("{} 第 {} 次請求失敗，{} 秒後重試：{}", source, attempt, delay.toSeconds(), reason);
-            sleep(delay.toMillis());
+            waitForRetry(delay, cancelled);
+        }
+    }
+
+    private static void waitForRetry(Duration delay, BooleanSupplier cancelled) {
+        long until = System.nanoTime() + delay.toNanos();
+        for (long left = delay.toMillis(); left > 0; left = (until - System.nanoTime()) / 1_000_000) {
+            if (cancelled != null && cancelled.getAsBoolean()) {
+                throw new CancellationException("等待重試時被要求停止");
+            }
+            sleep(Math.min(left, 1000));
         }
     }
 

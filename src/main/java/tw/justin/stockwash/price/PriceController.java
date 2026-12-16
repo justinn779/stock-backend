@@ -18,7 +18,7 @@ public class PriceController {
 
     @GetMapping("/api/price/run")
     public List<PriceHistoryDto> run() {
-        return priceIngestionService.ingestTwPriceHistory();
+        return priceIngestionService.refreshForWeb();
     }
 
     @GetMapping("/api/price/us/run")

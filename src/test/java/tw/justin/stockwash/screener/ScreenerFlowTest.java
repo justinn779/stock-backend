@@ -38,6 +38,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tw.justin.stockwash.config.ClockConfig;
+import tw.justin.stockwash.job.JobLockStore;
 import tw.justin.stockwash.macro.MacroIngestionService;
 import tw.justin.stockwash.market.Exchange;
 import tw.justin.stockwash.market.MarketDataClient;
@@ -79,6 +80,8 @@ class ScreenerFlowTest {
     @Autowired
     private ScreenerRunStore runStore;
     @Autowired
+    private JobLockStore locks;
+    @Autowired
     private ScreenerStore store;
     @Autowired
     private JdbcTemplate jdbc;
@@ -96,7 +99,7 @@ class ScreenerFlowTest {
                 "fundamental_metric", "market_chip_summary")) {
             jdbc.update("DELETE FROM " + table);
         }
-        runStore.unlock(jdbc.queryForObject("SELECT owner FROM screener_lock", String.class));
+        jdbc.update("UPDATE screener_lock SET owner = NULL, run_id = NULL, heartbeat_at = NULL");
         holidays.clear();
         publishedUpTo = LocalDate.of(2026, 12, 31);
         doReturn(ClockConfig.TAIPEI).when(clock).getZone();
@@ -165,7 +168,7 @@ class ScreenerFlowTest {
         long id = runService.trigger().run().id();
         for (int i = 0; i < 600; i++) {
             ScreenerRunStore.Run run = runStore.find(id).orElseThrow();
-            boolean unlocked = jdbc.queryForObject("SELECT owner FROM screener_lock", String.class) == null;
+            boolean unlocked = jdbc.queryForObject("SELECT owner FROM screener_lock WHERE id = 1", String.class) == null;
             if (run.status() != ScreenerRunStore.Status.RUNNING && unlocked) {
                 return run;
             }
@@ -348,8 +351,9 @@ class ScreenerFlowTest {
 
     @Test
     void onlyOneRunAndTakesOverAfterHeartbeatStops() throws Exception {
-        assertThat(runStore.tryLock("other", java.time.Duration.ofMinutes(10))).isTrue();
+        assertThat(locks.tryLock(JobLockStore.SCREENER, "other", java.time.Duration.ofMinutes(10))).isTrue();
         ScreenerRunStore.Run other = runStore.create(MONDAY, Instant.now(clock));
+        locks.announce(JobLockStore.SCREENER, "other", other.id());
         ScreenerRunService.Trigger blocked = runService.trigger();
         assertThat(blocked.active()).isTrue();
         assertThat(blocked.run().id()).isEqualTo(other.id());
@@ -359,7 +363,28 @@ class ScreenerFlowTest {
         assertThat(taken.id()).isNotEqualTo(other.id());
         assertThat(taken.status()).isEqualTo(ScreenerRunStore.Status.COMPLETED);
         assertThat(runStore.find(other.id()).orElseThrow().status()).isEqualTo(ScreenerRunStore.Status.FAILED);
-        assertThat(runStore.heartbeat("other")).as("舊的工作要發現自己已經失去執行權").isFalse();
+        assertThat(locks.heartbeat(JobLockStore.SCREENER, "other")).as("舊的工作要發現自己已經失去執行權").isFalse();
+    }
+
+    /** 004 BE12：鎖已經換人、但還沒公布新的執行編號時，不能回傳中斷那次的編號。 */
+    @Test
+    void concurrentTriggerAfterInterruptionGetsTheNewRun() throws Exception {
+        ScreenerRunStore.Run interrupted = runStore.create(MONDAY, Instant.now(clock));
+        assertThat(locks.tryLock(JobLockStore.SCREENER, "newcomer", java.time.Duration.ofMinutes(10))).isTrue();
+
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var second = executor.submit(() -> runService.trigger());
+            Thread.sleep(500);
+            assertThat(second.isDone()).as("新的編號還沒公布，要等待").isFalse();
+            runStore.closeInterrupted(Instant.now(clock));
+            ScreenerRunStore.Run fresh = runStore.create(MONDAY, Instant.now(clock));
+            locks.announce(JobLockStore.SCREENER, "newcomer", fresh.id());
+            assertThat(second.get(5, java.util.concurrent.TimeUnit.SECONDS).run().id()).isEqualTo(fresh.id())
+                    .isNotEqualTo(interrupted.id());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

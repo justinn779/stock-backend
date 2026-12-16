@@ -20,11 +20,8 @@ public final class ScreenerDtos {
     private ScreenerDtos() {
     }
 
-    static String timestamp(Instant instant) {
+    public static String timestamp(Instant instant) {
         return instant == null ? null : TIMESTAMP.format(instant);
-    }
-
-    public record ErrorResponse(String code, String message) {
     }
 
     public record SignalList(LocalDate dataDate, String completedAt, String strategyVersion, int scannedCount,
@@ -86,7 +83,7 @@ public final class ScreenerDtos {
     }
 
     /** 內部保留 12 位小數計算目標價，對外顯示 6 位。 */
-    private static BigDecimal displayPct(BigDecimal value) {
+    public static BigDecimal displayPct(BigDecimal value) {
         return value.setScale(6, java.math.RoundingMode.HALF_UP);
     }
 }

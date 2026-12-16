@@ -36,6 +36,7 @@ public class MarketDataService {
     private final MacroIngestionService macroIngestionService;
     private final TrackedSymbolRepository trackedSymbolRepository;
     private final TransactionTemplate transaction;
+    private final MarketLock lock;
     private final Clock clock;
 
     /** 最近一次股價回應裡的代號（含當天沒有成交的），法人資料要靠它判斷誰該補 0。 */
@@ -48,12 +49,13 @@ public class MarketDataService {
 
     public MarketDataService(MarketDataClient client, MarketDataStore store,
             MacroIngestionService macroIngestionService, TrackedSymbolRepository trackedSymbolRepository,
-            TransactionTemplate transaction, Clock clock) {
+            TransactionTemplate transaction, MarketLock lock, Clock clock) {
         this.client = client;
         this.store = store;
         this.macroIngestionService = macroIngestionService;
         this.trackedSymbolRepository = trackedSymbolRepository;
         this.transaction = transaction;
+        this.lock = lock;
         this.clock = clock;
     }
 
@@ -74,7 +76,11 @@ public class MarketDataService {
      * @return 是不是交易日。兩個市場都沒有資料時回傳 false；日期已經過去才會記錄成非交易日，今天可能只是還沒公布。
      * @throws SourceException 任何一個市場失敗，或只有一個市場有資料
      */
-    public synchronized boolean ensurePrices(LocalDate date) {
+    public boolean ensurePrices(LocalDate date) {
+        return lock.call(() -> ensurePricesLocked(date));
+    }
+
+    private boolean ensurePricesLocked(LocalDate date) {
         if (store.isTradingDay(date)) {
             return true;
         }
@@ -154,7 +160,11 @@ public class MarketDataService {
     // ---------------------------------------------------------------- 籌碼 ----
 
     /** 三大法人。要先有當天的股價。來源沒有列出的股票代表當天沒有法人交易，存 0。 */
-    public synchronized void ensureInstitutional(Exchange exchange, LocalDate date) {
+    public void ensureInstitutional(Exchange exchange, LocalDate date) {
+        lock.run(() -> ensureInstitutionalLocked(exchange, date));
+    }
+
+    private void ensureInstitutionalLocked(Exchange exchange, LocalDate date) {
         MarketSource source = MarketSource.institutional(exchange);
         if (store.isComplete(source, date)) {
             return;
@@ -187,7 +197,11 @@ public class MarketDataService {
     }
 
     /** 融資融券。來源沒有列出的股票不能信用交易，維持空值。 */
-    public synchronized void ensureMargin(Exchange exchange, LocalDate date) {
+    public void ensureMargin(Exchange exchange, LocalDate date) {
+        lock.run(() -> ensureMarginLocked(exchange, date));
+    }
+
+    private void ensureMarginLocked(Exchange exchange, LocalDate date) {
         MarketSource source = MarketSource.margin(exchange);
         if (store.isComplete(source, date)) {
             return;
@@ -211,7 +225,11 @@ public class MarketDataService {
 
     // ---------------------------------------------------------------- 基本面、總經 ----
 
-    public synchronized void ensureFundamentals(Exchange exchange, LocalDate date) {
+    public void ensureFundamentals(Exchange exchange, LocalDate date) {
+        lock.run(() -> ensureFundamentalsLocked(exchange, date));
+    }
+
+    private void ensureFundamentalsLocked(Exchange exchange, LocalDate date) {
         MarketSource valuation = MarketSource.valuation(exchange);
         MarketSource revenue = MarketSource.revenue(exchange);
         if (store.isComplete(valuation, date) && store.isComplete(revenue, date)) {
@@ -241,7 +259,11 @@ public class MarketDataService {
                 revenueByCode.get(code))).toList();
     }
 
-    public synchronized void ensureMacro(LocalDate date) {
+    public void ensureMacro(LocalDate date) {
+        lock.run(() -> ensureMacroLocked(date));
+    }
+
+    private void ensureMacroLocked(LocalDate date) {
         if (store.isComplete(MarketSource.MACRO, date)) {
             return;
         }
@@ -257,7 +279,11 @@ public class MarketDataService {
     // ---------------------------------------------------------------- 自選股裡的非普通股 ----
 
     /** 自選股的 ETF、存託憑證等標的，如果在當天資料存好之後才加入，全市場資料裡不會有它，這裡單獨補上。 */
-    public synchronized void fillTrackedExtras(LocalDate date) {
+    public void fillTrackedExtras(LocalDate date) {
+        lock.run(() -> fillTrackedExtrasLocked(date));
+    }
+
+    private void fillTrackedExtrasLocked(LocalDate date) {
         List<String> extras = trackedCodes().stream().filter(code -> !TwCodes.isCommonStock(code)).toList();
         Set<String> existing = store.existingCodes("price_history", "trade_date", date, extras);
         Set<String> missing = extras.stream()

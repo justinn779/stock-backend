@@ -11,7 +11,7 @@ import tw.justin.stockwash.market.MarketDataStore;
 public class EligibilityService {
 
     static final int MIN_HISTORY_DAYS = 60;
-    static final int TURNOVER_DAYS = 20;
+    public static final int TURNOVER_DAYS = 20;
     static final long MIN_AVERAGE_TURNOVER = 50_000_000L;
 
     private final ScreenerStore store;
@@ -37,6 +37,11 @@ public class EligibilityService {
 
     /** 平均成交金額是最近 20 個市場交易日的合計 ÷ 20，停牌日以 0 計。 */
     static boolean isEligible(ScreenerStore.Liquidity row) {
-        return row.historyDays() >= MIN_HISTORY_DAYS && row.turnover() >= MIN_AVERAGE_TURNOVER * TURNOVER_DAYS;
+        return isEligible(row.historyDays(), row.turnover());
+    }
+
+    /** @param turnover 最近 20 個市場交易日的成交金額合計 */
+    public static boolean isEligible(int historyDays, long turnover) {
+        return historyDays >= MIN_HISTORY_DAYS && turnover >= MIN_AVERAGE_TURNOVER * TURNOVER_DAYS;
     }
 }

@@ -93,7 +93,7 @@ class MarketHttpClientTest {
         factory.setReadTimeout(Duration.ofMillis(500));
         return new MarketHttpClient(
                 new SourceProperties(url, url, url, url, url, url, Duration.ZERO, retryDelays, shortRetryDelays),
-                RestClient.builder().requestFactory(factory));
+                new MarketLock(), RestClient.builder().requestFactory(factory));
     }
 
     private static List<Duration> noWait(int retries) {
