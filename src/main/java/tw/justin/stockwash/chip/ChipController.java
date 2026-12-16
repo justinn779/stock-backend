@@ -30,7 +30,7 @@ public class ChipController {
 
     @GetMapping("/api/chip/run")
     public List<ChipMetricDto> run() {
-        return chipIngestionService.ingestTwChipData();
+        return chipIngestionService.refreshForWeb();
     }
 
     @GetMapping("/api/chip/{code}/history")

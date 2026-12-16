@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
-# 觸發每日篩選並等到結束。需要 BASE_URL、TRIGGER_TOKEN；LAST_CHANCE=true 時「尚未公布」算失敗。
+# 觸發後端的背景工作並等到結束：run-job.sh screener（每日篩選）或 run-job.sh tuning（每週策略調整）。
+# 需要 BASE_URL、TRIGGER_TOKEN；screener 的 LAST_CHANCE=true 時「尚未公布」算失敗。
 # 每分鐘查一次狀態不能省：Render 免費方案 15 分鐘沒有外部請求就會停掉服務，背景工作會跟著中斷。
 set -euo pipefail
+
+case "${1:-}" in
+  screener) path=/api/screener/runs ;;
+  tuning) path=/api/strategy/tuning-runs ;;
+  *)
+    echo "用法：run-job.sh screener|tuning" >&2
+    exit 2
+    ;;
+esac
 
 WAKE_SECONDS=${WAKE_SECONDS:-600}
 POLL_SECONDS=${POLL_SECONDS:-60}
 # 進度幾次沒有變化就重新觸發。還在跑時會回覆同一筆；服務重啟過時會接手，從已存好的進度繼續
 STUCK_POLLS=${STUCK_POLLS:-5}
 MAX_ERRORS=${MAX_ERRORS:-15}
+# 調整要讓給每日選股（409 或 INTERRUPTED），最多等這麼多次
+MAX_YIELDS=${MAX_YIELDS:-120}
 
 if [ -z "${TRIGGER_TOKEN:-}" ]; then
   echo "::error::沒有設定 Secret SCREENER_TRIGGER_TOKEN"
@@ -18,6 +30,21 @@ fi
 call() {
   printf 'header = "Authorization: Bearer %s"\n' "$TRIGGER_TOKEN" |
     curl -sS --max-time 60 -K - -w '\n%{http_code}' "$@" || true
+}
+
+field() {
+  jq -r "$1" <<<"$body" | tr -d '\r'
+}
+
+yields=0
+yield_to_screener() {
+  yields=$((yields + 1))
+  if [ "$yields" -gt "$MAX_YIELDS" ]; then
+    echo "::error::一直是每日選股的時段，這次沒有完成。請在平日 09:00～21:30 或週末再執行"
+    exit 1
+  fi
+  id=""
+  sleep "$POLL_SECONDS"
 }
 
 echo "喚醒後端"
@@ -36,10 +63,10 @@ errors=0
 stuck=0
 while true; do
   if [ -z "$id" ] || [ "$stuck" -ge "$STUCK_POLLS" ]; then
-    response=$(call -X POST "$BASE_URL/api/screener/runs")
+    response=$(call -X POST "$BASE_URL$path")
     stuck=0
   else
-    response=$(call "$BASE_URL/api/screener/runs/$id")
+    response=$(call "$BASE_URL$path/$id")
   fi
   code=${response##*$'\n'}
   body=${response%$'\n'*}
@@ -47,6 +74,13 @@ while true; do
   if [ "$code" = 401 ]; then
     echo "::error::憑證不正確：GitHub Secret 和 Render 的環境變數要相同"
     exit 1
+  fi
+  if [ "$code" = 409 ]; then
+    [ "$last" = 409 ] || echo "$(date -u +%H:%M:%S) 讓給每日選股，等待中"
+    last=409
+    errors=0
+    yield_to_screener
+    continue
   fi
   if [ "$code" != 200 ] && [ "$code" != 202 ]; then
     errors=$((errors + 1))
@@ -60,11 +94,9 @@ while true; do
   fi
 
   errors=0
-  id=$(jq -r .id <<<"$body" | tr -d '\r')
-  status=$(jq -r .status <<<"$body" | tr -d '\r')
-  source=$(jq -r '.failedSource // "無"' <<<"$body" | tr -d '\r')
-  notification=$(jq -r .notification <<<"$body" | tr -d '\r')
-  line=$(jq -r '"#\(.id) \(.dataDate) \(.status) \(.step)"' <<<"$body" | tr -d '\r')
+  id=$(field .id)
+  status=$(field .status)
+  line=$(field '"#\(.id) \(.dataDate) \(.status) \(.step)"')
   if [ "$line" = "$last" ]; then
     stuck=$((stuck + 1))
   else
@@ -72,10 +104,24 @@ while true; do
     last=$line
     stuck=0
   fi
-  [ "$status" = RUNNING ] || break
-  sleep "$POLL_SECONDS"
+  case "$status" in
+    RUNNING) sleep "$POLL_SECONDS" ;;
+    INTERRUPTED) yield_to_screener ;; # 讓給每日選股或服務重啟，再觸發會從已補好的歷史繼續
+    *) break ;;
+  esac
 done
 
+if [ "$1" = tuning ]; then
+  if [ "$status" = COMPLETED ]; then
+    echo "調整完成：$(field .decision)，換上的版本：$(field '.adoptedVersion // "無"')"
+    exit 0
+  fi
+  echo "::error::調整失敗：$(field '.message // "沒有說明"')"
+  exit 1
+fi
+
+source=$(field '.failedSource // "無"')
+notification=$(field .notification)
 case "$status" in
   COMPLETED)
     echo "清單已發布，推播：$notification"

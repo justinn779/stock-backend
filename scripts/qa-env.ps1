@@ -26,8 +26,25 @@ $compose = Join-Path $root "docker-compose.qa.yml"
 $fixturesCompose = Join-Path $root "docker-compose.qa.fixtures.yml"
 $statePath = Join-Path $root "dist\.qa-env.json" # 記住固定資料模式的設定，-Action time 會用到
 $url = "http://localhost:18080"
+# 固定資料模式可以用這些環境變數調整設定。up 時記下來，time 重啟後繼續使用；time 時另外設定的優先
+$settingNames = @(
+    "QA_RETRY_DELAYS", "QA_STALE_AFTER",
+    "STOCKWASH_STRATEGY_BACKTEST_DAYS", "STOCKWASH_STRATEGY_VALIDATION_DAYS",
+    "STOCKWASH_STRATEGY_MIN_TUNING_TRADES", "STOCKWASH_STRATEGY_MIN_VALIDATION_TRADES",
+    "STOCKWASH_STRATEGY_ROLLBACK_MIN_RESULTS", "STOCKWASH_STRATEGY_COST_PCT"
+)
 
 function Stop-WithError([string]$message) { Write-Host $message -ForegroundColor Red; exit 1 }
+
+function Save-State([string]$jarDir, [string]$fixturesDir) {
+    $settings = @{}
+    foreach ($name in $settingNames) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if ($value) { $settings[$name] = $value }
+    }
+    @{ jarDir = $jarDir; fixtures = $fixturesDir; settings = $settings } | ConvertTo-Json |
+        Set-Content $statePath -Encoding UTF8
+}
 
 function Wait-Ready([string[]]$files) {
     Write-Host "等待服務啟動..."
@@ -66,6 +83,12 @@ if ($Action -eq "time") {
     $env:QA_JAR_DIR = $state.jarDir
     $env:QA_FIXTURES_DIR = $state.fixtures
     $env:QA_FIXED_NOW = $Now
+    foreach ($name in $settingNames) {
+        if (-not [Environment]::GetEnvironmentVariable($name) -and $state.settings.$name) {
+            [Environment]::SetEnvironmentVariable($name, $state.settings.$name)
+        }
+    }
+    Save-State $state.jarDir $state.fixtures
     $files = @("-f", $compose, "-f", $fixturesCompose)
     # 只重建 app，資料庫和假服務都保留
     docker compose @files up -d --no-deps app
@@ -93,7 +116,7 @@ if ($Fixtures) {
     $env:QA_FIXTURES_DIR = (Resolve-Path $Fixtures).Path
     $env:QA_FIXED_NOW = $Now
     $files += @("-f", $fixturesCompose)
-    @{ jarDir = $dir; fixtures = $env:QA_FIXTURES_DIR } | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
+    Save-State $dir $env:QA_FIXTURES_DIR
 }
 docker compose @files up -d
 if ($LASTEXITCODE -ne 0) {

@@ -93,7 +93,7 @@ class MarketHttpClientTest {
         factory.setReadTimeout(Duration.ofMillis(500));
         return new MarketHttpClient(
                 new SourceProperties(url, url, url, url, url, url, Duration.ZERO, retryDelays, shortRetryDelays),
-                RestClient.builder().requestFactory(factory));
+                new MarketLock(), RestClient.builder().requestFactory(factory));
     }
 
     private static List<Duration> noWait(int retries) {
@@ -129,6 +129,53 @@ class MarketHttpClientTest {
         requests.set(0);
         assertFails(() -> client.tpex(MarketSource.TPEX_PRICE, "/x"));
         assertThat(requests).as("離開範圍後恢復").hasValue(2);
+    }
+
+    /** 004 BE13：背景工作等待重試時，網頁的更新要在幾秒內放棄，排程則要等到拿得到為止。 */
+    @Test
+    void webRefreshGivesUpWhileBackgroundWorkWaitsForRetry() throws Exception {
+        MarketLock lock = new MarketLock();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Thread background = new Thread(() -> lock.run(() -> {
+            held.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        background.start();
+        held.await();
+        java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
+        long start = System.nanoTime();
+        boolean done = lock.runBriefly(() -> {
+            for (int i = 0; i < 5; i++) {
+                lock.run(steps::incrementAndGet);
+            }
+        });
+        assertThat(done).isFalse();
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
+
+        Thread scheduled = new Thread(() -> lock.run(steps::incrementAndGet));
+        scheduled.start();
+        scheduled.join(500);
+        assertThat(steps).as("排程還在等").hasValue(0);
+        release.countDown();
+        scheduled.join(5000);
+        assertThat(steps).hasValue(1);
+        background.join(5000);
+    }
+
+    @Test
+    void cancellationStopsWaitingForRetry() {
+        brokenRequests = Integer.MAX_VALUE;
+        MarketHttpClient client = client(List.of(Duration.ofMinutes(5)), noWait(1));
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> client.patiently(() -> client.tpex(MarketSource.TPEX_PRICE, "/x"),
+                () -> requests.get() > 0)).isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+        assertThat(requests).hasValue(1);
     }
 
     private static void assertFails(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {

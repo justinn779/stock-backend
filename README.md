@@ -42,6 +42,16 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Stage release -Id 
 用 `GET /api/screener/runs/{id}` 查進度。正式環境由 `.github/workflows/daily-screener.yml` 在平日晚上觸發。
 第一次執行會補 180 個交易日的歷史，每個來源的每一天存檔一次，中斷後再觸發會接著做。
 
+## 選股策略與每週調整
+
+選股用的短期參數存成版本（`v1`、`v2`…），只有每日選股會使用，`/api/scoring` 等其他評分固定用 v1 的參數。
+`POST /api/strategy/tuning-runs` 觸發一次調整（沿用每日篩選的觸發憑證）：補齊 430 個交易日的股價與法人、回測目前版本和候選，
+四個條件都符合才換上新版本。正式環境由 `.github/workflows/weekly-tuning.yml` 在週末觸發。
+
+- 每日選股優先：平日 21:30 到隔天 09:00，或每日選股正在執行時會回 409，執行到一半也會停下來，狀態是 `INTERRUPTED`。再觸發會從已補好的歷史繼續。
+- 同一個資料日完成後不會重跑。
+- 退回版本和開關自動更換用另一個憑證 `STOCKWASH_STRATEGY_ADMIN_TOKEN`，至少 32 個字元，而且不能和觸發憑證相同，否則拒絕所有變更。
+
 ## 固定資料模式（QA）
 
 所有外部來源（證交所、櫃買中心、Yahoo、國發會、Telegram）改連假服務 `qa/fake-sources/server.py`，
@@ -59,6 +69,29 @@ powershell -ExecutionPolicy Bypass -File scripts/qa-env.ps1 -Action time -Now 20
 ```
 
 現在時間是固定的，不會往前走。沒有加 `-Fixtures` 時行為和以前相同，仍連真實來源。
+
+### 回測與每週調整的設定
+
+預設需要 430 個交易日的歷史。啟動前設定下列環境變數可以縮小規模，`-Action time` 重啟後會保留；`time` 之前重新設定的值優先。
+實際使用的值會列在每次執行的 `settings`。
+
+| 環境變數 | 預設 | 說明 |
+| --- | --- | --- |
+| `STOCKWASH_STRATEGY_BACKTEST_DAYS` | 250 | 選股日總數。需要的歷史是 180 ＋ 這個數字 |
+| `STOCKWASH_STRATEGY_VALIDATION_DAYS` | 60 | 驗證期。調整期 ＝ 總數 − 驗證期 − 1 |
+| `STOCKWASH_STRATEGY_MIN_TUNING_TRADES` | 300 | 候選在調整期的最低筆數 |
+| `STOCKWASH_STRATEGY_MIN_VALIDATION_TRADES` | 100 | 候選在驗證期的最低筆數 |
+| `STOCKWASH_STRATEGY_ROLLBACK_MIN_RESULTS` | 50 | 累積幾筆實際結果後開始檢查自動退回 |
+| `STOCKWASH_STRATEGY_COST_PCT` | 0.585 | 來回成本（%） |
+
+```powershell
+$env:STOCKWASH_STRATEGY_BACKTEST_DAYS = "20"; $env:STOCKWASH_STRATEGY_VALIDATION_DAYS = "8"
+
+# 先完成一次每日篩選（才有資料日），再把時間換到 21:30 以前或週末，觸發調整
+curl.exe -X POST -H "Authorization: Bearer qa-local-trigger" http://localhost:18080/api/strategy/tuning-runs
+```
+
+本機測試環境的管理憑證是 `qa-local-admin-token-for-tests-only`。
 
 ### 資料檔
 
@@ -119,5 +152,6 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 
 ## 目前的雲端部署
 
-Render 上的原型仍是前後端分開：推送版本標籤（`v*`）會觸發
-`.github/workflows/deploy-backend.yml`。合併到 `main` 不會上線。
+後端在 Render、資料庫在 Supabase、前端在 GitHub Pages，都從 `main` 的原始碼建置。合併到 `main` 不會上線，
+要在 Render 選 Manual Deploy，並在 `stock` 的 Actions 手動執行前端部署。步驟見 [deploy/DEPLOY.md](deploy/DEPLOY.md)。
+`deploy-backend.yml`（版本標籤部署）目前不能用。
