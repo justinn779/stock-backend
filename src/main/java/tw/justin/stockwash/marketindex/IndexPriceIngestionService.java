@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.http.HttpClient;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import tw.justin.stockwash.config.SourceProperties;
 import tw.justin.stockwash.persistence.IndexPriceHistory;
 import tw.justin.stockwash.persistence.IndexPriceHistoryRepository;
 
@@ -36,8 +38,13 @@ public class IndexPriceIngestionService {
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final IndexPriceHistoryRepository indexPriceHistoryRepository;
+    private final String twseBaseUrl;
+    private final Clock clock;
 
-    public IndexPriceIngestionService(IndexPriceHistoryRepository indexPriceHistoryRepository) {
+    public IndexPriceIngestionService(IndexPriceHistoryRepository indexPriceHistoryRepository,
+            SourceProperties sources, Clock clock) {
+        this.twseBaseUrl = sources.twseBaseUrl();
+        this.clock = clock;
         this.indexPriceHistoryRepository = indexPriceHistoryRepository;
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
@@ -55,19 +62,19 @@ public class IndexPriceIngestionService {
 
     public List<IndexPriceHistory> ingestTaiexHistory() {
         try {
-            restClient.get().uri("https://www.twse.com.tw/zh/").retrieve().toBodilessEntity();
+            restClient.get().uri(twseBaseUrl + "/zh/").retrieve().toBodilessEntity();
         } catch (Exception e) {
             log.warn("大盤指數：熱身取得 cookie 失敗：{}", e.getMessage());
         }
 
         List<IndexPriceHistory> all = new ArrayList<>();
         Instant fetchedAt = Instant.now();
-        LocalDate cursor = LocalDate.now().withDayOfMonth(1);
+        LocalDate cursor = LocalDate.now(clock).withDayOfMonth(1);
         for (int i = 0; i < MONTHS_BACK; i++) {
             String dateParam = cursor.format(MONTH_PARAM);
             try {
                 String body = restClient.get()
-                        .uri("https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={date}&response=json", dateParam)
+                        .uri(twseBaseUrl + "/rwd/zh/afterTrading/FMTQIK?date={date}&response=json", dateParam)
                         .retrieve()
                         .body(String.class);
                 JsonNode root = objectMapper.readTree(body);

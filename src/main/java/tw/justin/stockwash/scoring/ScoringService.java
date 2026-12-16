@@ -70,12 +70,29 @@ public class ScoringService {
     }
 
     public StandardScoreDto score(String code, String market) {
-        boolean isTw = "TW".equalsIgnoreCase(market);
+        List<PriceHistory> prices = priceHistoryRepository.findTop180ByCodeOrderByTradeDateDesc(code);
+        if ("TW".equalsIgnoreCase(market)) {
+            return scoreTw(new TwScoringInput(code, prices,
+                    chipMetricRepository.findTop30ByCodeOrderByTradeDateDesc(code),
+                    fundamentalMetricRepository.findTop30ByCodeOrderByAsOfDateDesc(code),
+                    macroIndicatorRepository.findTop24ByOrderByYearMonthDesc()));
+        }
+        return combine(code, market, prices, chipByHorizonUs(code), fundamentalByHorizonUs(code), macroByHorizonUs());
+    }
 
-        Map<String, DimensionScore> technical = technicalByHorizon(code);
-        Map<String, DimensionScore> chip = isTw ? chipByHorizonTw(code) : chipByHorizonUs(code);
-        Map<String, DimensionScore> fundamental = isTw ? fundamentalByHorizonTw(code) : fundamentalByHorizonUs(code);
-        Map<String, DimensionScore> macro = isTw ? macroByHorizonTw() : macroByHorizonUs();
+    /**
+     * 台股評分唯一的計算入口：{@code /api/scoring} 和每日篩選都呼叫這裡。
+     * 要算哪一天由呼叫端決定給哪些資料，這裡不讀資料庫，所以不會用到那天之後的資料。
+     */
+    public StandardScoreDto scoreTw(TwScoringInput input) {
+        return combine(input.code(), "TW", input.prices(), chipByHorizonTw(input.chips()),
+                fundamentalByHorizonTw(input.fundamentals()), macroByHorizonTw(input.macros()));
+    }
+
+    private StandardScoreDto combine(String code, String market, List<PriceHistory> prices,
+            Map<String, DimensionScore> chip, Map<String, DimensionScore> fundamental,
+            Map<String, DimensionScore> macro) {
+        Map<String, DimensionScore> technical = technicalByHorizon(prices);
 
         List<HorizonScore> horizons = new ArrayList<>();
         for (String horizon : HORIZONS) {
@@ -100,13 +117,14 @@ public class ScoringService {
             weights.put("MACRO", BigDecimal.valueOf(w[3]));
             horizons.add(new HorizonScore(horizon, combined, action, List.of(t, c, f, m), weights));
         }
-        return new StandardScoreDto(code, market.toUpperCase(), horizons);
+        return new StandardScoreDto(code, market.toUpperCase(), horizons,
+                prices.isEmpty() ? null : prices.get(0).getTradeDate());
     }
 
     // ---------------------------------------------------------------- 技術面 ----
 
-    private Map<String, DimensionScore> technicalByHorizon(String code) {
-        List<PriceHistory> raw = new ArrayList<>(priceHistoryRepository.findTop180ByCodeOrderByTradeDateDesc(code));
+    private Map<String, DimensionScore> technicalByHorizon(List<PriceHistory> newestFirst) {
+        List<PriceHistory> raw = new ArrayList<>(newestFirst);
         Collections.reverse(raw);
         if (raw.isEmpty()) {
             return naForAllHorizons("TECHNICAL", "尚無日線價格資料");
@@ -193,8 +211,7 @@ public class ScoringService {
 
     // ---------------------------------------------------------------- 籌碼面 ----
 
-    private Map<String, DimensionScore> chipByHorizonTw(String code) {
-        List<ChipMetric> rows = chipMetricRepository.findTop30ByCodeOrderByTradeDateDesc(code);
+    private Map<String, DimensionScore> chipByHorizonTw(List<ChipMetric> rows) {
         if (rows.isEmpty()) {
             return naForAllHorizons("CHIP", "尚無籌碼面資料");
         }
@@ -263,8 +280,7 @@ public class ScoringService {
 
     // ---------------------------------------------------------------- 基本面 ----
 
-    private Map<String, DimensionScore> fundamentalByHorizonTw(String code) {
-        List<FundamentalMetric> rows = fundamentalMetricRepository.findTop30ByCodeOrderByAsOfDateDesc(code);
+    private Map<String, DimensionScore> fundamentalByHorizonTw(List<FundamentalMetric> rows) {
         if (rows.isEmpty()) {
             return naForAllHorizons("FUNDAMENTAL", "尚無基本面資料");
         }
@@ -324,8 +340,7 @@ public class ScoringService {
 
     // ---------------------------------------------------------------- 總經面 ----
 
-    private Map<String, DimensionScore> macroByHorizonTw() {
-        List<MacroIndicator> rows = macroIndicatorRepository.findTop24ByOrderByYearMonthDesc();
+    private Map<String, DimensionScore> macroByHorizonTw(List<MacroIndicator> rows) {
         if (rows.isEmpty()) {
             return naForAllHorizons("MACRO", "尚無總經指標資料");
         }

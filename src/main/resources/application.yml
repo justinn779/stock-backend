@@ -29,6 +29,30 @@ stockwash:
     api-key: ${FUGLE_API_KEY:}
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
+  # 外部來源的網址。只有 QA 的固定資料模式會覆寫
+  sources:
+    twse-base-url: ${STOCKWASH_TWSE_BASE_URL:https://www.twse.com.tw}
+    twse-openapi-base-url: ${STOCKWASH_TWSE_OPENAPI_BASE_URL:https://openapi.twse.com.tw}
+    tpex-base-url: ${STOCKWASH_TPEX_BASE_URL:https://www.tpex.org.tw}
+    yahoo-base-url: ${STOCKWASH_YAHOO_BASE_URL:https://query1.finance.yahoo.com}
+    macro-dataset-url: ${STOCKWASH_MACRO_DATASET_URL:https://data.gov.tw/api/v2/rest/dataset/6099}
+    telegram-base-url: ${STOCKWASH_TELEGRAM_BASE_URL:https://api.telegram.org}
+    # 同一個網站兩次請求的最短間隔，避免被封鎖
+    request-interval: ${STOCKWASH_SOURCE_REQUEST_INTERVAL:3s}
+    # 每日篩選的重試：第一次失敗後共等 310 秒、最多 6 次，撐過來源幾分鐘的短暫異常
+    retry-delays: ${STOCKWASH_SOURCE_RETRY_DELAYS:10s,20s,40s,80s,160s}
+    # 網頁按鈕和盤後排程的重試
+    short-retry-delays: 1s,2s
+  # 固定「現在時間」（台北時間，例如 2026-12-14T22:07），只給 QA 用，正式環境不可設定
+  fixed-now: ${STOCKWASH_FIXED_NOW:}
+  screener:
+    # 觸發每日篩選的憑證，沒設定就拒絕所有觸發
+    trigger-token: ${STOCKWASH_SCREENER_TRIGGER_TOKEN:}
+    backfill-days: ${STOCKWASH_SCREENER_BACKFILL_DAYS:180}
+    margin-backfill-days: 20
+    retention-days: 430
+    # 超過這個時間沒有心跳，就視為中斷、可以接手
+    stale-after: ${STOCKWASH_SCREENER_STALE_AFTER:10m}
   scheduler:
     enabled: ${STOCKWASH_SCHEDULER_ENABLED:true}
   cors:

@@ -1,0 +1,36 @@
+# 固定資料模式：疊在 docker-compose.qa.yml 上，由 scripts/qa-env.ps1 -Fixtures 使用。
+# 所有外部來源改連假服務。憑證都是只在本機使用的固定值，和正式環境無關。
+services:
+  sources:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/app/server.py", "/fixtures", "8090"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    ports:
+      - "127.0.0.1:18081:8090"
+    volumes:
+      - "./qa/fake-sources:/app:ro"
+      - "${QA_FIXTURES_DIR}:/fixtures:ro"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/__control/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  app:
+    depends_on:
+      sources:
+        condition: service_healthy
+    environment:
+      STOCKWASH_FIXED_NOW: "${QA_FIXED_NOW}"
+      STOCKWASH_TWSE_BASE_URL: http://sources:8090/twse
+      STOCKWASH_TWSE_OPENAPI_BASE_URL: http://sources:8090/twse-openapi
+      STOCKWASH_TPEX_BASE_URL: http://sources:8090/tpex
+      STOCKWASH_YAHOO_BASE_URL: http://sources:8090/yahoo
+      STOCKWASH_MACRO_DATASET_URL: http://sources:8090/macro/dataset
+      STOCKWASH_TELEGRAM_BASE_URL: http://sources:8090/telegram
+      STOCKWASH_SOURCE_REQUEST_INTERVAL: 0s
+      # 正式環境會等 5 分鐘以上，測試來源故障時不必等那麼久
+      STOCKWASH_SOURCE_RETRY_DELAYS: "${QA_RETRY_DELAYS:-0s,0s}"
+      STOCKWASH_SCREENER_STALE_AFTER: "${QA_STALE_AFTER:-10m}"
+      TELEGRAM_BOT_TOKEN: qa-fake-bot

@@ -1,0 +1,34 @@
+# 每日全市場訊號篩選（需求 003）：喚醒後端、觸發，並等到結束。
+# 合併到 main 後排程才會生效。憑證是 GitHub Secret SCREENER_TRIGGER_TOKEN，
+# 和 Render 的 STOCKWASH_SCREENER_TRIGGER_TOKEN 相同。
+name: 每日訊號篩選
+
+on:
+  schedule:
+    # UTC；台北時間週一到週五 22:07、22:47、23:37，以及隔天 06:37。先完成的那次有效
+    - cron: '7 14 * * 1-5'
+    - cron: '47 14 * * 1-5'
+    - cron: '37 15 * * 1-5'
+    - cron: '37 22 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-screener
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # 第一次補歷史需要 1～3 小時
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/run-screener.sh
+        env:
+          BASE_URL: https://stockwash-backend.onrender.com
+          TRIGGER_TOKEN: ${{ secrets.SCREENER_TRIGGER_TOKEN }}
+          # 隔天早上是最後一次機會，資料還沒公布也算失敗
+          LAST_CHANCE: ${{ github.event.schedule == '37 22 * * 1-5' }}

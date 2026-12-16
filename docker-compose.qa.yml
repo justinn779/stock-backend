@@ -28,6 +28,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: stockwash
       STOCKWASH_CORS_ALLOWED_ORIGINS: http://localhost:18080
       STOCKWASH_SCHEDULER_ENABLED: "false"
+      # 每日篩選的觸發憑證，只在本機測試使用，和正式環境無關
+      STOCKWASH_SCREENER_TRIGGER_TOKEN: qa-local-trigger
       TZ: Asia/Taipei
     ports:
       - "127.0.0.1:18080:8080"

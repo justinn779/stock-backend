@@ -15,8 +15,10 @@ import java.util.zip.ZipInputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import tw.justin.stockwash.config.ExternalHttpClients;
+import tw.justin.stockwash.config.SourceProperties;
 import tw.justin.stockwash.persistence.MacroIndicator;
 import tw.justin.stockwash.persistence.MacroIndicatorRepository;
 
@@ -28,14 +30,18 @@ import tw.justin.stockwash.persistence.MacroIndicatorRepository;
 public class MacroIngestionService {
 
     private static final Logger log = LoggerFactory.getLogger(MacroIngestionService.class);
-    private static final String DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/6099";
     private static final String CSV_ENTRY_NAME = "景氣指標與燈號.csv";
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final MacroIndicatorRepository macroIndicatorRepository;
+    private final TransactionTemplate transaction;
+    private final String datasetUrl;
 
-    public MacroIngestionService(MacroIndicatorRepository macroIndicatorRepository) {
+    public MacroIngestionService(MacroIndicatorRepository macroIndicatorRepository, TransactionTemplate transaction,
+            SourceProperties sources) {
+        this.transaction = transaction;
+        this.datasetUrl = sources.macroDatasetUrl();
         this.macroIndicatorRepository = macroIndicatorRepository;
         this.restClient = ExternalHttpClients.timeoutBuilder()
                 .defaultHeader("User-Agent",
@@ -45,30 +51,39 @@ public class MacroIngestionService {
 
     public List<MacroIndicatorDto> ingestMacroIndicators() {
         try {
-            String downloadUrl = fetchDownloadUrl();
-            if (downloadUrl == null) {
-                log.warn("找不到景氣指標資料集的下載連結");
-                return List.of();
-            }
-            log.info("景氣指標下載連結：{}", downloadUrl);
-            byte[] zipBytes = restClient.get().uri(java.net.URI.create(downloadUrl)).retrieve().body(byte[].class);
-            List<MacroIndicator> parsed = parseZip(zipBytes);
-            macroIndicatorRepository.deleteAll();
-            List<MacroIndicator> saved = macroIndicatorRepository.saveAll(parsed);
-            log.info("景氣指標資料更新完成，共 {} 筆", saved.size());
-            return saved.stream()
-                    .sorted((a, b) -> b.getYearMonth().compareTo(a.getYearMonth()))
-                    .map(MacroIndicatorDto::from)
-                    .toList();
+            return refresh();
         } catch (Exception e) {
             log.error("抓取景氣指標資料失敗：{}", e.getMessage());
             return List.of();
         }
     }
 
+    /** 失敗時丟出例外，並保留原本的資料。 */
+    public List<MacroIndicatorDto> refresh() throws Exception {
+        String downloadUrl = fetchDownloadUrl();
+        if (downloadUrl == null) {
+            throw new IllegalStateException("找不到景氣指標資料集的下載連結");
+        }
+        log.info("景氣指標下載連結：{}", downloadUrl);
+        byte[] zipBytes = restClient.get().uri(java.net.URI.create(downloadUrl)).retrieve().body(byte[].class);
+        List<MacroIndicator> parsed = parseZip(zipBytes);
+        if (parsed.isEmpty()) {
+            throw new IllegalStateException("景氣指標檔案裡沒有資料");
+        }
+        List<MacroIndicator> saved = transaction.execute(tx -> {
+            macroIndicatorRepository.deleteAllInBatch();
+            return macroIndicatorRepository.saveAll(parsed);
+        });
+        log.info("景氣指標資料更新完成，共 {} 筆", saved.size());
+        return saved.stream()
+                .sorted((a, b) -> b.getYearMonth().compareTo(a.getYearMonth()))
+                .map(MacroIndicatorDto::from)
+                .toList();
+    }
+
     private String fetchDownloadUrl() {
         String body = restClient.get()
-                .uri(DATASET_API)
+                .uri(datasetUrl)
                 .header("Accept", "application/json, text/plain, */*")
                 .retrieve()
                 .body(String.class);
