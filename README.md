@@ -152,5 +152,6 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 
 ## 目前的雲端部署
 
-Render 上的原型仍是前後端分開：推送版本標籤（`v*`）會觸發
-`.github/workflows/deploy-backend.yml`。合併到 `main` 不會上線。
+後端在 Render、資料庫在 Supabase、前端在 GitHub Pages，都從 `main` 的原始碼建置。合併到 `main` 不會上線，
+要在 Render 選 Manual Deploy，並在 `stock` 的 Actions 手動執行前端部署。步驟見 [deploy/DEPLOY.md](deploy/DEPLOY.md)。
+`deploy-backend.yml`（版本標籤部署）目前不能用。
