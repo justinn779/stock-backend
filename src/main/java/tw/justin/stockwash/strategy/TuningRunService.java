@@ -93,23 +93,14 @@ public class TuningRunService {
         runs.closeInterrupted(now);
         LocalDate dataDate = runs.latestCompleteDay().orElse(null);
         StrategyStore.Activation active = strategies.active();
-        TuningSettings settings = properties.tuningSettings();
-        if (dataDate != null) {
-            Optional<TuningRunStore.Run> done = runs.completed(dataDate)
-                    .filter(run -> isSettled(run, active.version(), settings));
-            if (done.isPresent()) {
-                return new Trigger(done.get(), false);
-            }
+        // 同一份資料只調整一次，不管目前版本有沒有變。否則週六換上新版本後，週日的備援會再換一次
+        Optional<TuningRunStore.Run> done = dataDate == null ? Optional.empty() : runs.completed(dataDate);
+        if (done.isPresent()) {
+            return new Trigger(done.get(), false);
         }
-        TuningRunStore.Run run = runs.create(dataDate, active.version(), settings, now);
+        TuningRunStore.Run run = runs.create(dataDate, active.version(), properties.tuningSettings(), now);
         session.launch(run.id(), () -> execute(run, active, session));
         return new Trigger(run, true);
-    }
-
-    /** 這次執行之後的版本就是目前版本，而且設定沒變，重跑也會得到相同結果。週六換上新版本後，週日不會再換一次。 */
-    private static boolean isSettled(TuningRunStore.Run run, String activeVersion, TuningSettings settings) {
-        String after = run.adoptedVersion() == null ? run.baseVersion() : run.adoptedVersion();
-        return after.equals(activeVersion) && run.settings().equals(settings);
     }
 
     private void execute(TuningRunStore.Run run, StrategyStore.Activation active, ExclusiveJob.Session session) {
