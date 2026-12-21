@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tw.justin.stockwash.market.MarketDataService;
+import tw.justin.stockwash.market.MarketLock;
 import tw.justin.stockwash.market.MarketDataStore;
 import tw.justin.stockwash.market.MarketRows;
 import tw.justin.stockwash.market.MarketSource;
@@ -37,28 +38,42 @@ public class PriceIngestionService {
     private final MarketDataService marketData;
     private final MarketDataStore marketDataStore;
     private final TwDailyRefresher refresher;
+    private final MarketLock marketLock;
     private final StockMonthClient stockMonthClient;
     private final PriceHistoryRepository priceHistoryRepository;
     private final Clock clock;
     private final int backfillDays;
 
     public PriceIngestionService(MarketDataService marketData, MarketDataStore marketDataStore,
-            TwDailyRefresher refresher, StockMonthClient stockMonthClient,
+            TwDailyRefresher refresher, MarketLock marketLock, StockMonthClient stockMonthClient,
             PriceHistoryRepository priceHistoryRepository, Clock clock,
             @Value("${stockwash.screener.backfill-days}") int backfillDays) {
         this.marketData = marketData;
         this.marketDataStore = marketDataStore;
         this.refresher = refresher;
+        this.marketLock = marketLock;
         this.stockMonthClient = stockMonthClient;
         this.priceHistoryRepository = priceHistoryRepository;
         this.clock = clock;
         this.backfillDays = backfillDays;
     }
 
+    /** 盤後排程用：一定要抓到當天的資料，背景工作正在執行時會等到輪到為止。 */
     public List<PriceHistoryDto> ingestTwPriceHistory() {
+        refresh();
+        return latest();
+    }
+
+    /** 網頁的「更新」用：背景工作正在等待來源時略過抓取，直接回傳資料庫已有的資料。 */
+    public List<PriceHistoryDto> refreshForWeb() {
+        marketLock.runBriefly(this::refresh);
+        return latest();
+    }
+
+    private void refresh() {
         List<String> codes = marketData.trackedCodes();
         if (codes.isEmpty()) {
-            return List.of();
+            return;
         }
         refresher.refreshPrices();
 
@@ -75,7 +90,10 @@ public class PriceIngestionService {
             }
         }
         log.info("個股日成交(OHLC)資料更新完成，共 {} 檔標的", codes.size());
-        return codes.stream().flatMap(code -> history(code).stream()).toList();
+    }
+
+    private List<PriceHistoryDto> latest() {
+        return marketData.trackedCodes().stream().flatMap(code -> history(code).stream()).toList();
     }
 
     private void backfillMonths(String code) {

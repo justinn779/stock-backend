@@ -1,7 +1,10 @@
 package tw.justin.stockwash.screener;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,34 +56,62 @@ public class ScreenerQueryService {
                 .map(ScreenerDtos.PredictionItem::from).toList(), page, size, total, (total + size - 1) / size);
     }
 
-    public ScreenerDtos.Performance performance(Direction direction, String strategyVersion) {
+    /** 某個資料日、某個方向的結果。 */
+    private record DayGroup(ScreenerStore.Day day, Direction direction, PerformanceCalculator.Group group) {
+    }
+
+    /** 新到舊。 */
+    private List<DayGroup> groups(Direction direction, String strategyVersion) {
         Map<GroupKey, List<ScreenerStore.OutcomeRow>> predictions = store.outcomeRows(direction, strategyVersion)
                 .stream().collect(Collectors.groupingBy(row -> new GroupKey(row.dataDate(), row.direction())));
         Map<GroupKey, ScreenerStore.Control> controls = store.controls(direction, strategyVersion).stream()
                 .collect(Collectors.toMap(c -> new GroupKey(c.dataDate(), c.direction()), c -> c));
-        List<ScreenerStore.Day> days = store.allDays();
-
-        List<PerformanceCalculator.Group> groups = new ArrayList<>();
-        List<ScreenerDtos.DailyStats> daily = new ArrayList<>();
-        for (ScreenerStore.Day day : days) {
+        List<DayGroup> groups = new ArrayList<>();
+        for (ScreenerStore.Day day : store.allDays()) {
             if (strategyVersion != null && !strategyVersion.equals(day.strategyVersion())) {
                 continue;
             }
             for (Direction d : direction == null ? Direction.values() : new Direction[] { direction }) {
                 GroupKey key = new GroupKey(day.dataDate(), d);
-                PerformanceCalculator.Group group = new PerformanceCalculator.Group(
-                        predictions.getOrDefault(key, List.of()), controls.get(key));
-                groups.add(group);
-                if (daily.size() < MAX_DAILY_ROWS) {
-                    daily.add(new ScreenerDtos.DailyStats(day.dataDate(),
-                            group.control() == null ? null : group.control().outcomeDate(), d, day.strategyVersion(),
-                            PerformanceCalculator.daily(group)));
-                }
+                groups.add(new DayGroup(day, d, new PerformanceCalculator.Group(
+                        predictions.getOrDefault(key, List.of()), controls.get(key))));
             }
         }
-        return new ScreenerDtos.Performance(PerformanceCalculator.summary(groups), daily,
-                days.stream().map(ScreenerStore.Day::strategyVersion).distinct().sorted().toList(),
-                ScreenerTexts.DISCLAIMER);
+        return groups;
+    }
+
+    private static ScreenerDtos.Stats summary(List<DayGroup> groups) {
+        return PerformanceCalculator.summary(groups.stream().map(DayGroup::group).toList());
+    }
+
+    public ScreenerDtos.Performance performance(Direction direction, String strategyVersion) {
+        List<DayGroup> groups = groups(direction, strategyVersion);
+        List<ScreenerDtos.DailyStats> daily = groups.stream().limit(MAX_DAILY_ROWS)
+                .map(g -> new ScreenerDtos.DailyStats(g.day().dataDate(),
+                        g.group().control() == null ? null : g.group().control().outcomeDate(), g.direction(),
+                        g.day().strategyVersion(), PerformanceCalculator.daily(g.group()))).toList();
+        // 先比長度，v10 才會排在 v9 後面
+        List<String> versions = store.allDays().stream().map(ScreenerStore.Day::strategyVersion).distinct()
+                .sorted(Comparator.comparing(String::length).thenComparing(Comparator.naturalOrder())).toList();
+        return new ScreenerDtos.Performance(summary(groups), daily, versions, ScreenerTexts.DISCLAIMER);
+    }
+
+    /** 每個策略版本的累計結果，和 performance 指定版本時的 summary 相同。沒有清單的版本不在裡面。 */
+    public Map<String, ScreenerDtos.Stats> summaryByVersion() {
+        Map<String, ScreenerDtos.Stats> result = new HashMap<>();
+        groups(null, null).stream().collect(Collectors.groupingBy(g -> g.day().strategyVersion()))
+                .forEach((version, groups) -> result.put(version, summary(groups)));
+        return result;
+    }
+
+    /** 某個版本在指定時間以後發布的清單的累計結果。 */
+    public ScreenerDtos.Stats summarySince(String strategyVersion, Instant since) {
+        return summary(groups(null, strategyVersion).stream()
+                .filter(g -> !g.day().completedAt().isBefore(since)).toList());
+    }
+
+    public static ScreenerDtos.Stats emptySummary() {
+        return PerformanceCalculator.summary(List.of());
     }
 
     public Optional<ScreenerDtos.RunResponse> run(long id) {

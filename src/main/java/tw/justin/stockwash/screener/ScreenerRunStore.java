@@ -2,17 +2,13 @@ package tw.justin.stockwash.screener;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/**
- * 執行紀錄與單一執行的鎖。鎖放在資料庫，因為部署時會短暫有兩個實例。
- * 心跳用真實時間，不受 QA 的固定時間影響。
- */
+/** 每日篩選的執行紀錄。 */
 @Repository
 public class ScreenerRunStore {
 
@@ -29,29 +25,6 @@ public class ScreenerRunStore {
     public ScreenerRunStore(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
-
-    // ---------------------------------------------------------------- 鎖 ----
-
-    /** 沒有人在跑，或上一個工作已經沒有心跳時才拿得到。 */
-    public boolean tryLock(String owner, Duration staleAfter) {
-        Instant now = Instant.now();
-        return jdbc.update("""
-                UPDATE screener_lock SET owner = ?, heartbeat_at = ?
-                WHERE id = 1 AND (owner IS NULL OR heartbeat_at < ?)""", owner, ScreenerStore.utc(now),
-                ScreenerStore.utc(now.minus(staleAfter))) == 1;
-    }
-
-    /** @return false 代表鎖已經被別人接手，必須停止 */
-    public boolean heartbeat(String owner) {
-        return jdbc.update("UPDATE screener_lock SET heartbeat_at = ? WHERE id = 1 AND owner = ?",
-                ScreenerStore.utc(Instant.now()), owner) == 1;
-    }
-
-    public void unlock(String owner) {
-        jdbc.update("UPDATE screener_lock SET owner = NULL, heartbeat_at = NULL WHERE id = 1 AND owner = ?", owner);
-    }
-
-    // ---------------------------------------------------------------- 執行紀錄 ----
 
     /** 拿到鎖之後才呼叫：這時還是 RUNNING 的紀錄都是中斷的。已經發布清單的算完成。 */
     public void closeInterrupted(Instant now) {

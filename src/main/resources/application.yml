@@ -39,6 +39,9 @@ stockwash:
     telegram-base-url: ${STOCKWASH_TELEGRAM_BASE_URL:https://api.telegram.org}
     # 同一個網站兩次請求的最短間隔，避免被封鎖
     request-interval: ${STOCKWASH_SOURCE_REQUEST_INTERVAL:3s}
+    # 每日篩選與每週調整的逾時：連線，以及送出請求到收完回應的上限。網頁按鈕和盤後排程維持 8 秒與 15 秒
+    patient-connect-timeout: ${STOCKWASH_SOURCE_PATIENT_CONNECT_TIMEOUT:30s}
+    patient-read-timeout: ${STOCKWASH_SOURCE_PATIENT_READ_TIMEOUT:90s}
     # 每日篩選的重試：第一次失敗後共等 310 秒、最多 6 次，撐過來源幾分鐘的短暫異常
     retry-delays: ${STOCKWASH_SOURCE_RETRY_DELAYS:10s,20s,40s,80s,160s}
     # 網頁按鈕和盤後排程的重試
@@ -53,6 +56,18 @@ stockwash:
     retention-days: 430
     # 超過這個時間沒有心跳，就視為中斷、可以接手
     stale-after: ${STOCKWASH_SCREENER_STALE_AFTER:10m}
+  # 回測與每週調整（需求 004）。正式環境一律用預設值，較小的數字只給 QA
+  strategy:
+    # 退回版本與開關自動更換的憑證，至少 32 個字元，不能和觸發憑證相同。沒設定就拒絕所有變更
+    admin-token: ${STOCKWASH_STRATEGY_ADMIN_TOKEN:}
+    # 選股日總數，前 (總數 − 驗證 − 1) 日是調整期。需要的歷史是 180 + 選股日總數，不能超過 retention-days
+    backtest-days: ${STOCKWASH_STRATEGY_BACKTEST_DAYS:250}
+    validation-days: ${STOCKWASH_STRATEGY_VALIDATION_DAYS:60}
+    min-tuning-trades: ${STOCKWASH_STRATEGY_MIN_TUNING_TRADES:300}
+    min-validation-trades: ${STOCKWASH_STRATEGY_MIN_VALIDATION_TRADES:100}
+    rollback-min-results: ${STOCKWASH_STRATEGY_ROLLBACK_MIN_RESULTS:50}
+    # 來回成本（%）
+    cost-pct: ${STOCKWASH_STRATEGY_COST_PCT:0.585}
   scheduler:
     enabled: ${STOCKWASH_SCHEDULER_ENABLED:true}
   cors:

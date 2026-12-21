@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - run: bash .github/scripts/run-screener.sh
+      - run: bash .github/scripts/run-job.sh screener
         env:
           BASE_URL: https://stockwash-backend.onrender.com
           TRIGGER_TOKEN: ${{ secrets.SCREENER_TRIGGER_TOKEN }}

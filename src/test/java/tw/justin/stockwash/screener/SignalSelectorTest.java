@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import tw.justin.stockwash.market.Exchange;
+import tw.justin.stockwash.scoring.StrategyParams;
 
 /** 驗收條件 A3：門檻、最多 5 檔、不硬湊、排除條件、同分排序。 */
 class SignalSelectorTest {
@@ -21,7 +22,7 @@ class SignalSelectorTest {
     }
 
     private static List<String> codes(Direction direction, List<SignalSelector.Candidate> candidates) {
-        return SignalSelector.select(direction, candidates).stream().map(SignalSelector.Candidate::code).toList();
+        return SignalSelector.select(direction, candidates, StrategyParams.V1.entryThreshold()).stream().map(SignalSelector.Candidate::code).toList();
     }
 
     @Test

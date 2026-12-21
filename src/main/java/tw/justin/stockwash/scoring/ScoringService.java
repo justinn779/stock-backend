@@ -3,10 +3,10 @@ package tw.justin.stockwash.scoring;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import tw.justin.stockwash.persistence.ChipMetric;
 import tw.justin.stockwash.persistence.ChipMetricRepository;
@@ -22,7 +22,6 @@ import tw.justin.stockwash.persistence.UsFundamentalMetric;
 import tw.justin.stockwash.persistence.UsFundamentalMetricRepository;
 import tw.justin.stockwash.persistence.UsMacroIndicator;
 import tw.justin.stockwash.persistence.UsMacroIndicatorRepository;
-import tw.justin.stockwash.price.PriceHistoryDto;
 
 /**
  * 把技術面、籌碼面、基本面、總經面四個構面，各自拆成短/中/長期三個分數（-1~+1），
@@ -35,17 +34,10 @@ import tw.justin.stockwash.price.PriceHistoryDto;
  *
  * 權重矩陣（技術/籌碼/基本面/總經）：
  * 短期重技術與籌碼（當下動能與買盤）、長期重基本面與總經（評價與景氣位置）。
+ * 數字在 {@link ScoreFormula}，這裡負責準備資料和說明文字。
  */
 @Service
 public class ScoringService {
-
-    private static final List<String> HORIZONS = List.of("SHORT", "MID", "LONG");
-
-    private static final Map<String, double[]> WEIGHTS = Map.of(
-            // {technical, chip, fundamental, macro}
-            "SHORT", new double[] { 0.50, 0.30, 0.05, 0.15 },
-            "MID", new double[] { 0.30, 0.30, 0.20, 0.20 },
-            "LONG", new double[] { 0.15, 0.10, 0.40, 0.35 });
 
     private final PriceHistoryRepository priceHistoryRepository;
     private final ChipMetricRepository chipMetricRepository;
@@ -77,136 +69,123 @@ public class ScoringService {
                     fundamentalMetricRepository.findTop30ByCodeOrderByAsOfDateDesc(code),
                     macroIndicatorRepository.findTop24ByOrderByYearMonthDesc()));
         }
-        return combine(code, market, prices, chipByHorizonUs(code), fundamentalByHorizonUs(code), macroByHorizonUs());
+        return combine(code, market, prices, chipByHorizonUs(code), fundamentalByHorizonUs(code), macroByHorizonUs(),
+                StrategyParams.V1);
+    }
+
+    /** 網站其他地方（評分面板、自選股、智慧單）固定用 v1 的規則，不跟著選股策略改變。 */
+    public StandardScoreDto scoreTw(TwScoringInput input) {
+        return scoreTw(input, StrategyParams.V1);
     }
 
     /**
-     * 台股評分唯一的計算入口：{@code /api/scoring} 和每日篩選都呼叫這裡。
+     * 台股評分唯一的計算入口：{@code /api/scoring} 和每日篩選都呼叫這裡，策略參數只影響短期分數。
      * 要算哪一天由呼叫端決定給哪些資料，這裡不讀資料庫，所以不會用到那天之後的資料。
      */
-    public StandardScoreDto scoreTw(TwScoringInput input) {
+    public StandardScoreDto scoreTw(TwScoringInput input, StrategyParams params) {
         return combine(input.code(), "TW", input.prices(), chipByHorizonTw(input.chips()),
-                fundamentalByHorizonTw(input.fundamentals()), macroByHorizonTw(input.macros()));
+                fundamentalByHorizonTw(input.fundamentals()), macroByHorizonTw(input.macros()), params);
     }
 
     private StandardScoreDto combine(String code, String market, List<PriceHistory> prices,
             Map<String, DimensionScore> chip, Map<String, DimensionScore> fundamental,
-            Map<String, DimensionScore> macro) {
-        Map<String, DimensionScore> technical = technicalByHorizon(prices);
+            Map<String, DimensionScore> macro, StrategyParams params) {
+        Map<String, DimensionScore> technical = technicalByHorizon(prices, params);
+        Map<String, ScoreFormula.Weights> weightsByHorizon = new LinkedHashMap<>();
+        weightsByHorizon.put("SHORT", ScoreFormula.shortWeights(params));
+        weightsByHorizon.put("MID", ScoreFormula.MID);
+        weightsByHorizon.put("LONG", ScoreFormula.LONG);
 
         List<HorizonScore> horizons = new ArrayList<>();
-        for (String horizon : HORIZONS) {
-            double[] w = WEIGHTS.get(horizon);
+        weightsByHorizon.forEach((horizon, w) -> {
             DimensionScore t = technical.get(horizon);
             DimensionScore c = chip.get(horizon);
             DimensionScore f = fundamental.get(horizon);
             DimensionScore m = macro.get(horizon);
-
-            BigDecimal combined = t.score().multiply(BigDecimal.valueOf(w[0]))
-                    .add(c.score().multiply(BigDecimal.valueOf(w[1])))
-                    .add(f.score().multiply(BigDecimal.valueOf(w[2])))
-                    .add(m.score().multiply(BigDecimal.valueOf(w[3])))
-                    .setScale(4, RoundingMode.HALF_UP);
+            BigDecimal combined = ScoreFormula.combine(w, t.score(), c.score(), f.score(), m.score());
             String action = combined.compareTo(BigDecimal.valueOf(0.3)) > 0 ? "BUY"
                     : combined.compareTo(BigDecimal.valueOf(-0.3)) < 0 ? "SELL"
                     : "HOLD";
             Map<String, BigDecimal> weights = new LinkedHashMap<>();
-            weights.put("TECHNICAL", BigDecimal.valueOf(w[0]));
-            weights.put("CHIP", BigDecimal.valueOf(w[1]));
-            weights.put("FUNDAMENTAL", BigDecimal.valueOf(w[2]));
-            weights.put("MACRO", BigDecimal.valueOf(w[3]));
+            weights.put("TECHNICAL", w.technical());
+            weights.put("CHIP", w.chip());
+            weights.put("FUNDAMENTAL", w.fundamental());
+            weights.put("MACRO", w.macro());
             horizons.add(new HorizonScore(horizon, combined, action, List.of(t, c, f, m), weights));
-        }
+        });
         return new StandardScoreDto(code, market.toUpperCase(), horizons,
                 prices.isEmpty() ? null : prices.get(0).getTradeDate());
     }
 
     // ---------------------------------------------------------------- 技術面 ----
 
-    private Map<String, DimensionScore> technicalByHorizon(List<PriceHistory> newestFirst) {
-        List<PriceHistory> raw = new ArrayList<>(newestFirst);
-        Collections.reverse(raw);
-        if (raw.isEmpty()) {
+    private Map<String, DimensionScore> technicalByHorizon(List<PriceHistory> newestFirst, StrategyParams params) {
+        int days = newestFirst.size();
+        if (days == 0) {
             return naForAllHorizons("TECHNICAL", "尚無日線價格資料");
         }
-        List<PriceHistoryDto> series = PriceHistoryDto.fromSeries(raw);
-        PriceHistoryDto last = series.get(series.size() - 1);
+        double[] closes = new double[days]; // 由舊到新
+        for (int i = 0; i < days; i++) {
+            closes[i] = newestFirst.get(days - 1 - i).getClosePrice().doubleValue();
+        }
+        TechnicalSnapshot last = TechnicalSnapshot.of(closes, 0, days);
 
-        List<Double> shortSignals = new ArrayList<>();
-        List<String> shortNotes = new ArrayList<>();
-        if (last.rsi14() != null) {
-            double rsi = last.rsi14().doubleValue();
-            double signal = rsi > 70 ? -1 : rsi < 30 ? 1 : 0;
-            shortSignals.add(signal);
-            shortNotes.add(String.format("RSI=%.1f(%s)", rsi, rsi > 70 ? "超買" : rsi < 30 ? "超賣" : "中性"));
-        }
-        if (last.macdHist() != null) {
-            double signal = last.macdHist().doubleValue() > 0 ? 1 : -1;
-            shortSignals.add(signal);
-            shortNotes.add("MACD柱狀圖" + (signal > 0 ? "翻正" : "翻負"));
-        }
-        if (last.ma5() != null && last.close() != null) {
-            double signal = last.close().doubleValue() > last.ma5().doubleValue() ? 1 : -1;
-            shortSignals.add(signal);
-            shortNotes.add(signal > 0 ? "價格站上MA5" : "價格跌破MA5");
-        }
-        DimensionScore shortScore = buildScore("TECHNICAL", shortSignals, shortNotes);
+        Notes shortNotes = new Notes();
+        shortNotes.add(last.rsiSignal(), () -> String.format("RSI=%.1f(%s)", last.rsi14(),
+                last.rsi14() > 70 ? "超買" : last.rsi14() < 30 ? "超賣" : "中性"));
+        shortNotes.add(last.macdSignal(), () -> "MACD柱狀圖" + (last.macdSignal() > 0 ? "翻正" : "翻負"));
+        shortNotes.add(last.ma5Signal(), () -> last.ma5Signal() > 0 ? "價格站上MA5" : "價格跌破MA5");
+        DimensionScore shortScore = shortNotes.toScore(
+                ScoreFormula.shortTechnical(last.rsiSignal(), last.macdSignal(), last.ma5Signal(), params),
+                params.equalTechnicalWeights() ? "綜合平均" : "加權平均");
 
-        List<Double> midSignals = new ArrayList<>();
-        List<String> midNotes = new ArrayList<>();
-        if (last.ma5() != null && last.ma20() != null) {
-            double signal = last.ma5().doubleValue() > last.ma20().doubleValue() ? 1 : -1;
-            midSignals.add(signal);
-            midNotes.add(signal > 0 ? "MA5在MA20之上（多頭排列）" : "MA5在MA20之下（空頭排列）");
-        }
-        if (last.ma20() != null && last.close() != null) {
-            double signal = last.close().doubleValue() > last.ma20().doubleValue() ? 1 : -1;
-            midSignals.add(signal);
-            midNotes.add(signal > 0 ? "價格站上MA20" : "價格跌破MA20");
-        }
-        if (last.bbUpper() != null && last.bbLower() != null && last.close() != null) {
-            double close = last.close().doubleValue();
-            double signal = close >= last.bbUpper().doubleValue() ? -1
-                    : close <= last.bbLower().doubleValue() ? 1 : 0;
-            midSignals.add(signal);
-            midNotes.add(signal > 0 ? "觸及布林下緣" : signal < 0 ? "觸及布林上緣" : "布林區間內");
-        }
-        DimensionScore midScore = buildScore("TECHNICAL", midSignals, midNotes);
+        Notes midNotes = new Notes();
+        midNotes.add(last.trendSignal(), () -> last.trendSignal() > 0 ? "MA5在MA20之上（多頭排列）" : "MA5在MA20之下（空頭排列）");
+        midNotes.add(last.ma20Signal(), () -> last.ma20Signal() > 0 ? "價格站上MA20" : "價格跌破MA20");
+        midNotes.add(last.bollingerSignal(), () -> last.bollingerSignal() > 0 ? "觸及布林下緣"
+                : last.bollingerSignal() < 0 ? "觸及布林上緣" : "布林區間內");
+        DimensionScore midScore = midNotes.toScore(ScoreFormula.midTechnical(last), "綜合平均");
 
-        List<Double> longSignals = new ArrayList<>();
-        List<String> longNotes = new ArrayList<>();
-        int lookback = 60;
-        if (series.size() > lookback && last.ma20() != null) {
-            PriceHistoryDto past = series.get(series.size() - 1 - lookback);
-            if (past.ma20() != null) {
-                double signal = last.ma20().doubleValue() > past.ma20().doubleValue() ? 1 : -1;
-                longSignals.add(signal);
-                longNotes.add(signal > 0 ? "MA20較60交易日前上揚" : "MA20較60交易日前下彎");
-            }
-        }
-        double minClose = Double.MAX_VALUE;
-        double maxClose = -Double.MAX_VALUE;
-        for (PriceHistoryDto bar : series) {
-            if (bar.close() == null) {
-                continue;
-            }
-            double c = bar.close().doubleValue();
-            minClose = Math.min(minClose, c);
-            maxClose = Math.max(maxClose, c);
-        }
-        if (last.close() != null && maxClose > minClose) {
-            double position = (last.close().doubleValue() - minClose) / (maxClose - minClose);
-            double signal = position > 0.8 ? -1 : position < 0.2 ? 1 : 0;
-            longSignals.add(signal);
-            longNotes.add(String.format("近%d個交易日區間位階%.0f%%", series.size(), position * 100));
-        }
-        DimensionScore longScore = buildScore("TECHNICAL", longSignals, longNotes);
+        int slope = Double.isNaN(last.ma20Before60Days()) ? TechnicalSnapshot.NONE
+                : last.ma20() > last.ma20Before60Days() ? 1 : -1;
+        double range = last.maxClose() - last.minClose();
+        double position = range > 0 ? (last.close() - last.minClose()) / range : Double.NaN;
+        int level = Double.isNaN(position) ? TechnicalSnapshot.NONE : position > 0.8 ? -1 : position < 0.2 ? 1 : 0;
+        Notes longNotes = new Notes();
+        longNotes.add(slope, () -> slope > 0 ? "MA20較60交易日前上揚" : "MA20較60交易日前下彎");
+        longNotes.add(level, () -> String.format("近%d個交易日區間位階%.0f%%", days, position * 100));
+        DimensionScore longScore = longNotes.toScore(ScoreFormula.average(slope, level), "綜合平均");
 
         Map<String, DimensionScore> result = new LinkedHashMap<>();
         result.put("SHORT", shortScore);
         result.put("MID", midScore);
         result.put("LONG", longScore);
         return result;
+    }
+
+    /**
+     * 技術面的理由。每個子訊號後面標註自己的 +1/0/-1，有多個時再附上平均值，
+     * 否則讀者看到「MACD柱狀圖翻正」卻發現分數是 0（被其他訊號打平），會以為文字和分數對不起來。
+     */
+    private static final class Notes {
+        private final List<String> texts = new ArrayList<>();
+
+        void add(int signal, Supplier<String> text) {
+            if (signal != TechnicalSnapshot.NONE) {
+                texts.add(text.get() + "(" + (signal > 0 ? "+1" : signal < 0 ? "-1" : "0") + ")");
+            }
+        }
+
+        DimensionScore toScore(double score, String averageLabel) {
+            if (texts.isEmpty()) {
+                return new DimensionScore("TECHNICAL", ScoreFormula.ZERO, "資料不足");
+            }
+            String rationale = String.join("、", texts);
+            if (texts.size() > 1) {
+                rationale += String.format("，%s %.2f", averageLabel, score);
+            }
+            return new DimensionScore("TECHNICAL", ScoreFormula.round(score), rationale);
+        }
     }
 
     // ---------------------------------------------------------------- 籌碼面 ----
@@ -217,22 +196,13 @@ public class ScoringService {
         }
         ChipMetric latest = rows.get(0);
         Long latestInst = latest.getInstitutionalNetShares();
-        double shortSignal = latestInst == null ? 0 : Math.signum(latestInst);
-        DimensionScore shortScore = new DimensionScore("CHIP", BigDecimal.valueOf(shortSignal).setScale(4, RoundingMode.HALF_UP),
+        DimensionScore shortScore = new DimensionScore("CHIP", ScoreFormula.round(ScoreFormula.shortChip(rows)),
                 latestInst == null ? "尚無三大法人資料"
                         : "最新交易日三大法人合計" + (latestInst > 0 ? "買超" : latestInst < 0 ? "賣超" : "持平"));
 
         int midWindow = Math.min(5, rows.size());
-        double midSum = 0;
-        int midCount = 0;
-        for (int i = 0; i < midWindow; i++) {
-            Long inst = rows.get(i).getInstitutionalNetShares();
-            if (inst != null) {
-                midSum += Math.signum(inst);
-                midCount++;
-            }
-        }
-        double midSignal = midCount == 0 ? 0 : midSum / midCount;
+        int midCount = ScoreFormula.chipMidCount(rows);
+        double midSignal = ScoreFormula.midChip(rows);
         DimensionScore midScore = new DimensionScore("CHIP", BigDecimal.valueOf(midSignal).setScale(4, RoundingMode.HALF_UP),
                 "近" + midWindow + "個交易日三大法人買超天數" + (midCount == 0 ? "無資料" : String.format("%.0f/%d", (midSignal + 1) / 2 * midCount, midCount)));
 
@@ -421,30 +391,6 @@ public class ScoringService {
         result.put("MID", na);
         result.put("LONG", na);
         return result;
-    }
-
-    /**
-     * 把多個 -1/0/+1 子訊號平均成一個分數。曾經發生過說明文字只是把每個訊號的描述接起來，
-     * 沒有標出各自的正負貢獻，導致讀者看到「MACD柱狀圖翻正」卻發現分數是 0（其實是被其他訊號打平），
-     * 誤以為分數跟文字對不起來。現在每個子訊號後面會標註自己的 +1/0/-1，並在有多個子訊號時
-     * 附上「綜合平均」字樣，分數跟文字就能對得起來。
-     */
-    private DimensionScore buildScore(String dimension, List<Double> signals, List<String> notes) {
-        if (signals.isEmpty()) {
-            return new DimensionScore(dimension, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), "資料不足");
-        }
-        double avg = signals.stream().mapToDouble(Double::doubleValue).average().orElse(0);
-        List<String> annotated = new ArrayList<>();
-        for (int i = 0; i < notes.size(); i++) {
-            double s = signals.get(i);
-            String sign = s > 0 ? "+1" : s < 0 ? "-1" : "0";
-            annotated.add(notes.get(i) + "(" + sign + ")");
-        }
-        String rationale = String.join("、", annotated);
-        if (signals.size() > 1) {
-            rationale += String.format("，綜合平均 %.2f", avg);
-        }
-        return new DimensionScore(dimension, BigDecimal.valueOf(avg).setScale(4, RoundingMode.HALF_UP), rationale);
     }
 
     private static double clamp(double value, double min, double max) {

@@ -30,6 +30,8 @@ services:
       STOCKWASH_SCHEDULER_ENABLED: "false"
       # 每日篩選的觸發憑證，只在本機測試使用，和正式環境無關
       STOCKWASH_SCREENER_TRIGGER_TOKEN: qa-local-trigger
+      # 退回策略版本、開關自動更換的憑證，同樣只在本機測試使用
+      STOCKWASH_STRATEGY_ADMIN_TOKEN: qa-local-admin-token-for-tests-only
       TZ: Asia/Taipei
     ports:
       - "127.0.0.1:18080:8080"

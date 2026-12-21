@@ -26,7 +26,7 @@ public class FundamentalController {
 
     @GetMapping("/api/fundamental/run")
     public List<FundamentalMetricDto> run() {
-        return fundamentalIngestionService.ingestTwFundamentals();
+        return fundamentalIngestionService.refreshForWeb();
     }
 
     @GetMapping("/api/fundamental/{code}/history")

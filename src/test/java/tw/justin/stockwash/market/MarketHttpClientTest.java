@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -41,6 +42,8 @@ class MarketHttpClientTest {
     /** 前幾次請求要壞掉，之後正常。 */
     private int brokenRequests;
     private boolean stall;
+    /** 大於 0 時，整個回應要這麼多秒才送完。 */
+    private int slowSeconds;
 
     @BeforeEach
     void startServer() throws IOException {
@@ -57,8 +60,29 @@ class MarketHttpClientTest {
         serverThreads.shutdownNow();
     }
 
+    /** 每半秒送一點，一直有資料，但整個回應要 slowSeconds 秒才送完。 */
+    private void sendSlowly(HttpExchange exchange) throws IOException {
+        exchange.sendResponseHeaders(200, slowSeconds * 2L);
+        for (int i = 0; i < slowSeconds * 2; i++) {
+            try {
+                TimeUnit.MILLISECONDS.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            exchange.getResponseBody().write('x');
+            exchange.getResponseBody().flush();
+        }
+        exchange.close();
+    }
+
     private void handle(HttpExchange exchange) throws IOException {
-        if (requests.incrementAndGet() > brokenRequests) {
+        int request = requests.incrementAndGet();
+        if (slowSeconds > 0) {
+            sendSlowly(exchange);
+            return;
+        }
+        if (request > brokenRequests) {
             exchange.sendResponseHeaders(200, OK.length);
             exchange.getResponseBody().write(OK);
             exchange.close();
@@ -87,13 +111,34 @@ class MarketHttpClientTest {
     }
 
     private MarketHttpClient client(List<Duration> retryDelays, List<Duration> shortRetryDelays) {
-        String url = "http://127.0.0.1:" + server.getAddress().getPort();
+        SourceProperties sources = sources(retryDelays, shortRetryDelays);
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build());
         factory.setReadTimeout(Duration.ofMillis(500));
         return new MarketHttpClient(
-                new SourceProperties(url, url, url, url, url, url, Duration.ZERO, retryDelays, shortRetryDelays),
+                sources, new MarketLock(), RestClient.builder().requestFactory(factory),
                 RestClient.builder().requestFactory(factory));
+    }
+
+    private SourceProperties sources(List<Duration> retryDelays, List<Duration> shortRetryDelays) {
+        String url = "http://127.0.0.1:" + server.getAddress().getPort();
+        return new SourceProperties(url, url, url, url, url, url, Duration.ZERO, Duration.ofSeconds(30),
+                Duration.ofSeconds(90), retryDelays, shortRetryDelays);
+    }
+
+    /** 櫃買中心傳到美國東岸要超過 15 秒：網頁照舊放棄，背景工作要收得完。使用正式環境的逾時。 */
+    @Test
+    void backgroundWorkAcceptsSlowResponses() throws Exception {
+        slowSeconds = 18;
+        MarketHttpClient web = new MarketHttpClient(sources(noWait(0), noWait(0)), new MarketLock());
+        MarketHttpClient background = new MarketHttpClient(sources(noWait(0), noWait(0)), new MarketLock());
+        CompletableFuture<byte[]> body = CompletableFuture.supplyAsync(
+                () -> background.patiently(() -> background.tpex(MarketSource.TPEX_PRICE, "/x")));
+        long start = System.nanoTime();
+        assertFails(() -> web.tpex(MarketSource.TPEX_PRICE, "/x"));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(17));
+        assertThat(body.get(30, TimeUnit.SECONDS)).hasSize(slowSeconds * 2);
+        assertThat(requests).hasValue(2);
     }
 
     private static List<Duration> noWait(int retries) {
@@ -129,6 +174,53 @@ class MarketHttpClientTest {
         requests.set(0);
         assertFails(() -> client.tpex(MarketSource.TPEX_PRICE, "/x"));
         assertThat(requests).as("離開範圍後恢復").hasValue(2);
+    }
+
+    /** 004 BE13：背景工作等待重試時，網頁的更新要在幾秒內放棄，排程則要等到拿得到為止。 */
+    @Test
+    void webRefreshGivesUpWhileBackgroundWorkWaitsForRetry() throws Exception {
+        MarketLock lock = new MarketLock();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Thread background = new Thread(() -> lock.run(() -> {
+            held.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        background.start();
+        held.await();
+        java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
+        long start = System.nanoTime();
+        boolean done = lock.runBriefly(() -> {
+            for (int i = 0; i < 5; i++) {
+                lock.run(steps::incrementAndGet);
+            }
+        });
+        assertThat(done).isFalse();
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
+
+        Thread scheduled = new Thread(() -> lock.run(steps::incrementAndGet));
+        scheduled.start();
+        scheduled.join(500);
+        assertThat(steps).as("排程還在等").hasValue(0);
+        release.countDown();
+        scheduled.join(5000);
+        assertThat(steps).hasValue(1);
+        background.join(5000);
+    }
+
+    @Test
+    void cancellationStopsWaitingForRetry() {
+        brokenRequests = Integer.MAX_VALUE;
+        MarketHttpClient client = client(List.of(Duration.ofMinutes(5)), noWait(1));
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> client.patiently(() -> client.tpex(MarketSource.TPEX_PRICE, "/x"),
+                () -> requests.get() > 0)).isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+        assertThat(requests).hasValue(1);
     }
 
     private static void assertFails(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {

@@ -1,7 +1,6 @@
 package tw.justin.stockwash.config;
 
 import java.net.CookieManager;
-import java.net.CookiePolicy;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -21,21 +20,31 @@ public final class ExternalHttpClients {
     }
 
     public static RestClient.Builder timeoutBuilder() {
-        return builder(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build());
+        return builder(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(), READ_TIMEOUT);
     }
 
     /** 證交所要先取得首頁 cookie 才會回覆真正的資料，所以需要保留 cookie 的版本。 */
-    public static RestClient.Builder cookieBuilder() {
-        return builder(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
-                .connectTimeout(CONNECT_TIMEOUT)
-                .build());
+    public static RestClient.Builder cookieBuilder(CookieManager cookies) {
+        return cookieBuilder(cookies, CONNECT_TIMEOUT, READ_TIMEOUT);
     }
 
-    private static RestClient.Builder builder(HttpClient httpClient) {
+    /**
+     * 給沒有人在等的背景工作用。正式環境在美國東岸，回應要跨洲傳輸，15 秒可能收不完。
+     *
+     * @param readTimeout 從送出請求到收完整個回應的上限，對方一直慢慢送也會在這時停止
+     */
+    public static RestClient.Builder cookieBuilder(CookieManager cookies, Duration connectTimeout,
+            Duration readTimeout) {
+        return builder(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .cookieHandler(cookies)
+                .connectTimeout(connectTimeout)
+                .build(), readTimeout);
+    }
+
+    private static RestClient.Builder builder(HttpClient httpClient, Duration readTimeout) {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(READ_TIMEOUT);
+        requestFactory.setReadTimeout(readTimeout);
         return RestClient.builder().requestFactory(requestFactory);
     }
 }
