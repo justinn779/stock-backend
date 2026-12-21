@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Stage release -Id 
 
 ## 固定資料模式（QA）
 
-所有外部來源（證交所、櫃買中心、Yahoo、國發會、Telegram）改連假服務 `qa/fake-sources/server.py`，
+所有外部來源（證交所、櫃買中心、Yahoo、國發會、富果、Alpaca、Telegram）改連假服務 `qa/fake-sources/server.py`，
 它依請求的日期從 CSV 讀資料，用和真實來源相同的格式回覆。可執行的最小範例在 `qa/fixtures-example/`。
 
 ```powershell
@@ -68,7 +68,14 @@ curl.exe -X POST -H "Authorization: Bearer qa-local-trigger" http://localhost:18
 powershell -ExecutionPolicy Bypass -File scripts/qa-env.ps1 -Action time -Now 2026-12-15T22:07
 ```
 
-現在時間是固定的，不會往前走。沒有加 `-Fixtures` 時行為和以前相同，仍連真實來源。
+現在時間預設是固定的，不會往前走。下列環境變數在啟動前設定，`-Action time` 重啟後會保留：
+
+| 環境變數 | 說明 |
+| --- | --- |
+| `STOCKWASH_FIXED_NOW_TICKS=true` | 時間從 `-Now` 開始正常前進，用來測報價過期、來源恢復 |
+| `QA_SCHEDULER_ENABLED=true` | 開啟排程，用來測智慧單的盤中判斷（每分鐘一次） |
+
+沒有加 `-Fixtures` 時行為和以前相同，仍連真實來源。
 
 ### 回測與每週調整的設定
 
@@ -115,6 +122,7 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 | `revenue.csv` | `year_month,code,revenue,mom,yoy` | `year_month` 寫 `2026-11`。只放最新月份 |
 | `macro.csv` | `year_month,leading,coincident,lagging,score,light` | 景氣指標，至少兩個月才有增減 |
 | `minutes.csv` | `date,code,time,open,high,low,close` | Yahoo 1 分鐘線。`time` 可寫 `09:42` 或 `09:00..13:24`；價格全空代表那一分鐘沒有成交；整天沒有列代表 Yahoo 查無資料 |
+| `quotes.csv` | `source,code,date,time,price,reference,reference_date,z` | 即時報價，見下方 |
 | `faults.csv` | `source,date,mode` | 來源故障，見下方。`date` 空白代表所有日期 |
 
 準備資料時要注意：
@@ -123,10 +131,22 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 - 完整性檢查是「普通股檔數比前一個交易日少 10% 以上」。案例只有幾檔時，少一檔就會超過。停牌請把 `close` 留空，不要刪掉那一列。
 - 走勢完全平坦或完全直線時，RSI、MACD 會落在邊界值。要讓分數明確，請像範例一樣用兩段不同的 `step`。
 
+### 即時報價
+
+每個來源、每檔股票一筆，後面的列蓋掉前面的。沒有列出的股票，來源會回覆查無資料。美股代號不必寫進 `stocks.csv`。
+
+- `source`：`FUGLE`、`TWSE_MIS`（台股），`YAHOO`、`ALPACA`（美股）。
+- `date`、`time`：成交日期與時間，台股是台北時間，美股是紐約時間。`price` 空白代表當天還沒有成交。
+- `reference`：比較基準，`ALPACA` 不使用。`reference_date` 是基準所屬的交易日，空白等於 `date`，只有 `YAHOO` 使用。
+- `z`：MIS 的 `z` 欄位，空白是 `-`（真實來源盤中常見），成交價另外放在 `trade`。
+
+富果的 `lastPrice`、`previousClose` 固定回 9999，用來確認程式沒有取錯欄位。
+
 ### 模擬故障與查看推播
 
 `source` 用 API `failedSource` 的同一組代號：`TWSE_PRICE`、`TPEX_PRICE`、`TWSE_INSTITUTIONAL`、`TPEX_INSTITUTIONAL`、
 `TWSE_MARGIN`、`TPEX_MARGIN`、`TWSE_VALUATION`、`TPEX_VALUATION`、`TWSE_REVENUE`、`TPEX_REVENUE`、`MACRO`、`YAHOO_MINUTE`、`TELEGRAM`。
+即時報價另有 `FUGLE`、`TWSE_MIS`、`YAHOO`、`ALPACA`，支援 `error`、`timeout`、`pending`，`date` 請留空白。
 
 | `mode` | 行為 |
 | --- | --- |
@@ -144,9 +164,10 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 | --- | --- |
 | `GET /__control/messages` | 收到的 Telegram 訊息：`chatId`、`text`、`receivedAt`、`delivered`（`error` 時為 `false`） |
 | `POST /__control/faults` | 設定故障，body 是陣列，例如 `[{"source":"TPEX_PRICE","date":"2026-12-14","mode":"pending"}]`。設定後以這裡為準，不再看 `faults.csv`；送 `[]` 代表全部正常 |
+| `POST /__control/quotes` | 執行中更換全部即時報價，body 是陣列，欄位和 `quotes.csv` 相同，值用字串。設定後不再看 `quotes.csv` |
 | `GET /__control/requests` | 各路徑被呼叫的次數 |
 | `POST /__control/subscriber` | `{"enabled": false}` 讓 app 找不到訂閱者。要在 app 啟動前設定才有效 |
-| `POST /__control/reset` | 清空訊息、次數和故障設定 |
+| `POST /__control/reset` | 清空訊息、次數、故障和報價設定 |
 
 假服務固定有一個訂閱者（chat id `1001`），app 啟動後會自動綁定，所以第一則訊息是「已綁定成功」，篩選推播在它之後。
 
