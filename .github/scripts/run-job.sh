@@ -20,6 +20,10 @@ STUCK_POLLS=${STUCK_POLLS:-5}
 MAX_ERRORS=${MAX_ERRORS:-15}
 # 調整要讓給每日選股（409 或 INTERRUPTED），最多等這麼多次
 MAX_YIELDS=${MAX_YIELDS:-120}
+# 來源失敗時，等幾分鐘再觸發，會從已存好的進度繼續。超過次數，或開始後超過這段時間就放棄（workflow 上限 5 小時）
+SOURCE_RETRY_SECONDS=${SOURCE_RETRY_SECONDS:-180}
+MAX_SOURCE_RETRIES=${MAX_SOURCE_RETRIES:-10}
+SOURCE_RETRY_DEADLINE=${SOURCE_RETRY_DEADLINE:-14400}
 
 if [ -z "${TRIGGER_TOKEN:-}" ]; then
   echo "::error::沒有設定 Secret SCREENER_TRIGGER_TOKEN"
@@ -34,6 +38,11 @@ call() {
 
 field() {
   jq -r "$1" <<<"$body" | tr -d '\r'
+}
+
+# 失敗的來源代號，不是來源造成的就是空的。每週調整的回應沒有 failedSource，只寫在訊息開頭
+failed_source() {
+  field '.failedSource // (.message // "" | capture("^來源 (?<code>[A-Z_]+) ").code) // ""'
 }
 
 yields=0
@@ -61,6 +70,7 @@ id=""
 last=""
 errors=0
 stuck=0
+source_retries=0
 while true; do
   if [ -z "$id" ] || [ "$stuck" -ge "$STUCK_POLLS" ]; then
     response=$(call -X POST "$BASE_URL$path")
@@ -107,6 +117,18 @@ while true; do
   case "$status" in
     RUNNING) sleep "$POLL_SECONDS" ;;
     INTERRUPTED) yield_to_screener ;; # 讓給每日選股或服務重啟，再觸發會從已補好的歷史繼續
+    FAILED)
+      source=$(failed_source)
+      if [ -z "$source" ] || [ "$source_retries" -ge "$MAX_SOURCE_RETRIES" ] ||
+        [ "$((SECONDS + SOURCE_RETRY_SECONDS))" -ge "$SOURCE_RETRY_DEADLINE" ]; then
+        break
+      fi
+      source_retries=$((source_retries + 1))
+      echo "$(date -u +%H:%M:%S) 來源 $source 失敗，$SOURCE_RETRY_SECONDS 秒後再觸發（第 $source_retries 次，最多 $MAX_SOURCE_RETRIES 次）"
+      id=""
+      stuck=0
+      sleep "$SOURCE_RETRY_SECONDS"
+      ;;
     *) break ;;
   esac
 done

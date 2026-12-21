@@ -156,6 +156,7 @@ public class TuningRunService {
 
     private static String publicMessage(Throwable e) {
         if (e instanceof SourceException source) {
+            // run-job.sh 用開頭的「來源 <代號> 」判斷要不要自動重試
             return "來源 " + source.source() + " 無法取得或不完整，已補好的歷史會保留";
         }
         return e instanceof TuningJob.TuningFailedException ? e.getMessage() : "發生未預期的錯誤";

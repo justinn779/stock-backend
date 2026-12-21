@@ -8,9 +8,11 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,6 +59,8 @@ import tw.justin.stockwash.market.Exchange;
 import tw.justin.stockwash.market.MarketDataClient;
 import tw.justin.stockwash.market.MarketDataStore;
 import tw.justin.stockwash.market.MarketRows;
+import tw.justin.stockwash.market.MarketSource;
+import tw.justin.stockwash.market.SourceException;
 import tw.justin.stockwash.market.TwDates;
 import tw.justin.stockwash.scoring.StrategyParams;
 import tw.justin.stockwash.screener.Direction;
@@ -468,6 +472,23 @@ class StrategyFlowTest {
         locks.unlock(JobLockStore.SCREENER, "daily");
         TuningRunStore.Run next = tune("2026-12-16T10:05");
         assertThat(next.id()).isNotEqualTo(stopped.id());
+        assertThat(next.status()).isEqualTo(Status.COMPLETED);
+    }
+
+    /** run-job.sh 依訊息開頭判斷是來源的問題，稍後會再觸發，並從已補好的歷史繼續。 */
+    @Test
+    void sourceFailureCanBeRetriggered() throws Exception {
+        prepare(1);
+        doThrow(new SourceException(MarketSource.TPEX_PRICE, SourceException.Kind.FAILED, "逾時")).when(client)
+                .prices(eq(Exchange.TPEX), any(), any());
+        TuningRunStore.Run failed = tune("2026-12-16T10:00");
+        assertThat(failed.status()).isEqualTo(Status.FAILED);
+        assertThat(failed.message()).startsWith("來源 TPEX_PRICE ");
+
+        doAnswer(call -> codes(Exchange.TPEX).map(code -> price(code, call.getArgument(1))).toList()).when(client)
+                .prices(eq(Exchange.TPEX), any(), any());
+        TuningRunStore.Run next = tune("2026-12-16T10:05");
+        assertThat(next.id()).isNotEqualTo(failed.id());
         assertThat(next.status()).isEqualTo(Status.COMPLETED);
     }
 

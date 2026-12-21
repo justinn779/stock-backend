@@ -39,6 +39,9 @@ stockwash:
     telegram-base-url: ${STOCKWASH_TELEGRAM_BASE_URL:https://api.telegram.org}
     # 同一個網站兩次請求的最短間隔，避免被封鎖
     request-interval: ${STOCKWASH_SOURCE_REQUEST_INTERVAL:3s}
+    # 每日篩選與每週調整的逾時：連線，以及送出請求到收完回應的上限。網頁按鈕和盤後排程維持 8 秒與 15 秒
+    patient-connect-timeout: ${STOCKWASH_SOURCE_PATIENT_CONNECT_TIMEOUT:30s}
+    patient-read-timeout: ${STOCKWASH_SOURCE_PATIENT_READ_TIMEOUT:90s}
     # 每日篩選的重試：第一次失敗後共等 310 秒、最多 6 次，撐過來源幾分鐘的短暫異常
     retry-delays: ${STOCKWASH_SOURCE_RETRY_DELAYS:10s,20s,40s,80s,160s}
     # 網頁按鈕和盤後排程的重試

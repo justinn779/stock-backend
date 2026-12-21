@@ -1,6 +1,8 @@
 package tw.justin.stockwash.market;
 
 import jakarta.annotation.PreDestroy;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
 import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
@@ -23,24 +25,36 @@ public class MarketHttpClient {
 
     private static final Logger log = LoggerFactory.getLogger(MarketHttpClient.class);
 
-    private final RestClient restClient;
+    private final RestClient webClient;
+    private final RestClient patientClient;
     private final SourceProperties sources;
     private final Map<String, Long> lastRequestAt = new HashMap<>();
     private final MarketLock lock;
-    /** 有值代表使用較久的重試；回傳 true 時放棄等待。 */
+    /** 有值代表使用較長的逾時和重試；回傳 true 時放棄等待。 */
     private final ThreadLocal<BooleanSupplier> patient = new ThreadLocal<>();
     private boolean twseCookieReady;
     private volatile boolean stopping;
 
     @Autowired
     public MarketHttpClient(SourceProperties sources, MarketLock lock) {
-        this(sources, lock, ExternalHttpClients.cookieBuilder());
+        this(sources, lock, new CookieManager(null, CookiePolicy.ACCEPT_ALL));
     }
 
-    MarketHttpClient(SourceProperties sources, MarketLock lock, RestClient.Builder builder) {
+    /** 兩種逾時共用 cookie，不然換用另一種時會被證交所當成機器人。 */
+    private MarketHttpClient(SourceProperties sources, MarketLock lock, CookieManager cookies) {
+        this(sources, lock, ExternalHttpClients.cookieBuilder(cookies), ExternalHttpClients.cookieBuilder(cookies,
+                sources.patientConnectTimeout(), sources.patientReadTimeout()));
+    }
+
+    MarketHttpClient(SourceProperties sources, MarketLock lock, RestClient.Builder web, RestClient.Builder patient) {
         this.sources = sources;
         this.lock = lock;
-        this.restClient = builder
+        this.webClient = build(web);
+        this.patientClient = build(patient);
+    }
+
+    private static RestClient build(RestClient.Builder builder) {
+        return builder
                 .defaultHeader("User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
                 .build();
@@ -58,7 +72,7 @@ public class MarketHttpClient {
         return get(source, sources.tpexBaseUrl(), path, false);
     }
 
-    /** 在這個範圍內的請求改用較久的重試。只給背景工作用，沒有人在等它回應。 */
+    /** 在這個範圍內的請求改用較長的逾時和重試。只給背景工作用，沒有人在等它回應。 */
     public <T> T patiently(Supplier<T> work) {
         return patiently(work, () -> false);
     }
@@ -141,7 +155,8 @@ public class MarketHttpClient {
     private byte[] request(String baseUrl, String path) {
         waitForTurn(baseUrl);
         try {
-            return restClient.get().uri(URI.create(baseUrl + path)).retrieve().body(byte[].class);
+            RestClient client = patient.get() == null ? webClient : patientClient;
+            return client.get().uri(URI.create(baseUrl + path)).retrieve().body(byte[].class);
         } finally {
             lastRequestAt.put(baseUrl, System.nanoTime());
         }
