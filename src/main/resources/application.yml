@@ -19,13 +19,14 @@ spring:
 
 stockwash:
   alpaca:
-    base-url: https://data.alpaca.markets
+    base-url: ${STOCKWASH_ALPACA_BASE_URL:https://data.alpaca.markets}
     feed: iex
     api-key-id: ${ALPACA_API_KEY_ID:}
     api-secret-key: ${ALPACA_API_SECRET_KEY:}
   tw-mis:
-    base-url: https://mis.twse.com.tw/stock/api/getStockInfo.jsp
+    base-url: ${STOCKWASH_TW_MIS_BASE_URL:https://mis.twse.com.tw/stock/api/getStockInfo.jsp}
   fugle:
+    base-url: ${STOCKWASH_FUGLE_BASE_URL:https://api.fugle.tw/marketdata/v1.0/stock}
     api-key: ${FUGLE_API_KEY:}
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}

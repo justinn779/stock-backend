@@ -62,7 +62,7 @@ public class SignalEngineService {
     }
 
     private Recommendation runOne(String symbol) {
-        List<CleanQuote> history = new ArrayList<>(cleanQuoteRepository.findTop50BySymbolOrderByTsDesc(symbol));
+        List<CleanQuote> history = new ArrayList<>(cleanQuoteRepository.findTop50BySymbolAndSourceIsNotNullOrderByTsDesc(symbol));
         if (history.isEmpty()) {
             log.info("{} 沒有清洗後報價，略過訊號產生", symbol);
             return null;

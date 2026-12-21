@@ -3,6 +3,7 @@ package tw.justin.stockwash.smartorder;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -11,8 +12,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import tw.justin.stockwash.persistence.ChipMetric;
 import tw.justin.stockwash.persistence.ChipMetricRepository;
-import tw.justin.stockwash.persistence.CleanQuote;
-import tw.justin.stockwash.persistence.CleanQuoteRepository;
 import tw.justin.stockwash.persistence.FundamentalMetric;
 import tw.justin.stockwash.persistence.FundamentalMetricRepository;
 import tw.justin.stockwash.persistence.IndexPriceHistory;
@@ -30,6 +29,7 @@ import tw.justin.stockwash.persistence.UsFundamentalMetricRepository;
 import tw.justin.stockwash.persistence.UsMacroIndicator;
 import tw.justin.stockwash.persistence.UsMacroIndicatorRepository;
 import tw.justin.stockwash.price.PriceHistoryDto;
+import tw.justin.stockwash.quote.QuoteView;
 import tw.justin.stockwash.scoring.DimensionScore;
 import tw.justin.stockwash.scoring.HorizonScore;
 import tw.justin.stockwash.scoring.ScoringService;
@@ -54,7 +54,6 @@ public class ConditionEvaluator {
     private final MarketChipSummaryRepository marketChipSummaryRepository;
     private final IndexPriceHistoryRepository indexPriceHistoryRepository;
     private final PriceHistoryRepository priceHistoryRepository;
-    private final CleanQuoteRepository cleanQuoteRepository;
     private final ScoringService scoringService;
 
     public ConditionEvaluator(ChipMetricRepository chipMetricRepository,
@@ -66,7 +65,6 @@ public class ConditionEvaluator {
             MarketChipSummaryRepository marketChipSummaryRepository,
             IndexPriceHistoryRepository indexPriceHistoryRepository,
             PriceHistoryRepository priceHistoryRepository,
-            CleanQuoteRepository cleanQuoteRepository,
             ScoringService scoringService) {
         this.chipMetricRepository = chipMetricRepository;
         this.fundamentalMetricRepository = fundamentalMetricRepository;
@@ -77,19 +75,28 @@ public class ConditionEvaluator {
         this.marketChipSummaryRepository = marketChipSummaryRepository;
         this.indexPriceHistoryRepository = indexPriceHistoryRepository;
         this.priceHistoryRepository = priceHistoryRepository;
-        this.cleanQuoteRepository = cleanQuoteRepository;
         this.scoringService = scoringService;
     }
 
-    /** 評估一組條件（同一個規則的隔日條件或即時條件），依 conditionLogic（AND/OR）合併。 */
+    /** 這組條件有沒有用到即時報價。 */
+    public static boolean needsQuote(List<SmartOrderCondition> conditions) {
+        return Arrays.stream(IndicatorKey.values()).filter(IndicatorKey::needsQuote)
+                .anyMatch(key -> conditions.stream().anyMatch(c -> key.name().equals(c.indicatorKey())));
+    }
+
+    /**
+     * 評估一組條件（同一個規則的隔日條件或即時條件），依 conditionLogic（AND/OR）合併。
+     *
+     * @param quote 所有條件共用的同一份報價，沒有就是 null，用到報價的條件都不成立
+     */
     public boolean evaluateGroup(List<SmartOrderCondition> conditions, String conditionLogic, String market,
-            String code) {
+            String code, QuoteView quote) {
         if (conditions == null || conditions.isEmpty()) {
             return true;
         }
         boolean isOr = "OR".equalsIgnoreCase(conditionLogic);
         for (SmartOrderCondition condition : conditions) {
-            boolean met = evaluateOne(condition, market, code);
+            boolean met = evaluateOne(condition, market, code, quote);
             if (isOr && met) {
                 return true;
             }
@@ -100,7 +107,7 @@ public class ConditionEvaluator {
         return !isOr;
     }
 
-    private boolean evaluateOne(SmartOrderCondition condition, String market, String code) {
+    private boolean evaluateOne(SmartOrderCondition condition, String market, String code, QuoteView quote) {
         IndicatorKey key;
         Operator operator;
         try {
@@ -116,7 +123,7 @@ public class ConditionEvaluator {
             return current != null && current.equals(condition.value());
         }
 
-        BigDecimal current = resolveNumberValue(key, market, code);
+        BigDecimal current = resolveNumberValue(key, market, code, quote);
         if (current == null) {
             return false;
         }
@@ -143,7 +150,7 @@ public class ConditionEvaluator {
         return null;
     }
 
-    private BigDecimal resolveNumberValue(IndicatorKey key, String market, String code) {
+    private BigDecimal resolveNumberValue(IndicatorKey key, String market, String code, QuoteView quote) {
         return switch (key) {
             case CHIP_INSTITUTIONAL_NET -> toDecimal(latestChip(code).map(ChipMetric::getInstitutionalNetShares));
             case CHIP_FOREIGN_NET -> toDecimal(latestChip(code).map(ChipMetric::getForeignNetShares));
@@ -167,15 +174,15 @@ public class ConditionEvaluator {
             case SCORE_MACRO_SHORT -> dimensionScore(market, code, "SHORT", "MACRO");
             case SCORE_MACRO_MID -> dimensionScore(market, code, "MID", "MACRO");
             case SCORE_MACRO_LONG -> dimensionScore(market, code, "LONG", "MACRO");
-            case PRICE_LAST -> latestQuotePrice(code);
-            case PRICE_CHANGE_PCT -> priceChangePct(code);
-            case PRICE_VS_MA5 -> priceMinusMa(code, "MA5");
-            case PRICE_VS_MA10 -> priceMinusMa(code, "MA10");
-            case PRICE_VS_MA20 -> priceMinusMa(code, "MA20");
+            case PRICE_LAST -> livePrice(quote);
+            case PRICE_CHANGE_PCT -> quote == null ? null : quote.changePct();
+            case PRICE_VS_MA5 -> priceMinusMa(quote, code, "MA5");
+            case PRICE_VS_MA10 -> priceMinusMa(quote, code, "MA10");
+            case PRICE_VS_MA20 -> priceMinusMa(quote, code, "MA20");
             case RSI14 -> latestTechnical(code).map(PriceHistoryDto::rsi14).orElse(null);
             case MACD_HIST -> latestTechnical(code).map(PriceHistoryDto::macdHist).orElse(null);
-            case BOLL_UPPER_DIFF -> priceMinusMa(code, "BOLL_UPPER");
-            case BOLL_LOWER_DIFF -> priceMinusMa(code, "BOLL_LOWER");
+            case BOLL_UPPER_DIFF -> priceMinusMa(quote, code, "BOLL_UPPER");
+            case BOLL_LOWER_DIFF -> priceMinusMa(quote, code, "BOLL_LOWER");
             case VOLUME_RATIO -> volumeRatio(code);
             case MACRO_TW_SIGNAL_SCORE -> latestMacroIndicator().map(MacroIndicator::getSignalScore)
                     .map(BigDecimal::valueOf).orElse(null);
@@ -252,22 +259,8 @@ public class ConditionEvaluator {
         }
     }
 
-    private BigDecimal latestQuotePrice(String code) {
-        List<CleanQuote> list = cleanQuoteRepository.findTop50BySymbolOrderByTsDesc(code);
-        return list.isEmpty() ? null : list.get(0).getPrice();
-    }
-
-    private BigDecimal priceChangePct(String code) {
-        BigDecimal live = latestQuotePrice(code);
-        List<PriceHistory> history = priceHistoryRepository.findTop180ByCodeOrderByTradeDateDesc(code);
-        if (live == null || history.isEmpty()) {
-            return null;
-        }
-        BigDecimal prevClose = history.get(0).getClosePrice();
-        if (prevClose == null || prevClose.signum() == 0) {
-            return null;
-        }
-        return live.subtract(prevClose).divide(prevClose, 6, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(100));
+    private static BigDecimal livePrice(QuoteView quote) {
+        return quote == null ? null : quote.price();
     }
 
     /** 把最新一天的技術指標（用收盤價算）取出來；不嘗試把今天的即時價塞進序列重算，先用昨收為準的簡化版。 */
@@ -282,8 +275,8 @@ public class ConditionEvaluator {
         return dtos.isEmpty() ? Optional.empty() : Optional.of(dtos.get(dtos.size() - 1));
     }
 
-    private BigDecimal priceMinusMa(String code, String which) {
-        BigDecimal live = latestQuotePrice(code);
+    private BigDecimal priceMinusMa(QuoteView quote, String code, String which) {
+        BigDecimal live = livePrice(quote);
         Optional<PriceHistoryDto> dto = latestTechnical(code);
         if (live == null || dto.isEmpty()) {
             return null;

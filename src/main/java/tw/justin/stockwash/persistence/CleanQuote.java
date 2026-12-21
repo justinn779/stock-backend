@@ -10,7 +10,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * 洗價引擎產出的「清洗後報價」：多來源比對後的共識價格 + 來源間差異度。
+ * 採用過的報價，給 /api/signals/run 讀取歷史。寫入由 {@link tw.justin.stockwash.quote.QuoteStore} 負責。
+ * source 是空的是需求 010 以前的平均價，不再採用。
  */
 @Entity
 @Table(name = "clean_quotes")
@@ -29,31 +30,20 @@ public class CleanQuote {
     @Column(nullable = false, precision = 18, scale = 4)
     private BigDecimal price;
 
-    @Column(precision = 5, scale = 4)
-    private BigDecimal confidence;
-
     @Column(name = "source_count")
     private Integer sourceCount;
 
     @Column(name = "max_deviation_pct", precision = 10, scale = 6)
     private BigDecimal maxDeviationPct;
 
+    @Column(length = 20)
+    private String source;
+
     @Column(nullable = false)
     private Instant ts;
 
     protected CleanQuote() {
         // JPA
-    }
-
-    public CleanQuote(String symbol, String market, BigDecimal price, BigDecimal confidence, Integer sourceCount,
-            BigDecimal maxDeviationPct, Instant ts) {
-        this.symbol = symbol;
-        this.market = market;
-        this.price = price;
-        this.confidence = confidence;
-        this.sourceCount = sourceCount;
-        this.maxDeviationPct = maxDeviationPct;
-        this.ts = ts;
     }
 
     public Long getId() {
@@ -72,16 +62,16 @@ public class CleanQuote {
         return price;
     }
 
-    public BigDecimal getConfidence() {
-        return confidence;
-    }
-
     public Integer getSourceCount() {
         return sourceCount;
     }
 
     public BigDecimal getMaxDeviationPct() {
         return maxDeviationPct;
+    }
+
+    public String getSource() {
+        return source;
     }
 
     public Instant getTs() {
