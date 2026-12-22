@@ -11,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -23,6 +25,8 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tw.justin.stockwash.persistence.SmartOrderRule;
+import tw.justin.stockwash.persistence.SmartOrderRuleRepository;
 import tw.justin.stockwash.persistence.TrackedSymbol;
 import tw.justin.stockwash.persistence.TrackedSymbolRepository;
 import tw.justin.stockwash.quote.QuoteStore.DailyClose;
@@ -64,6 +68,7 @@ public class QuoteService {
     private final QuoteViewer viewer;
     private final MarketHoursService hours;
     private final TrackedSymbolRepository symbols;
+    private final SmartOrderRuleRepository rules;
     private final Clock clock;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "quote-refresh");
@@ -77,17 +82,20 @@ public class QuoteService {
     /** 各來源上次存檔的內容，沒有變就不重複存。只有抓取執行緒使用。 */
     private final Map<String, SourceQuote> savedRaw = new HashMap<>();
     private Long cleanedAt;
+    /** 啟動後已經從來源拿到過資料的市場。還沒有時，過期的報價是「後端剛啟動」造成的。 */
+    private final Set<String> fetchedSinceStart = ConcurrentHashMap.newKeySet();
     private boolean loaded;
     private LongSupplier elapsedNanos = System::nanoTime;
 
     public QuoteService(FugleQuoteFeed fugle, MisQuoteFeed mis, YahooQuoteFeed yahoo, AlpacaQuoteFeed alpaca,
             QuoteStore store, QuoteViewer viewer, MarketHoursService hours, TrackedSymbolRepository symbols,
-            Clock clock) {
+            SmartOrderRuleRepository rules, Clock clock) {
         this.feeds = Map.of("TW", new Feeds(fugle, mis), "US", new Feeds(yahoo, alpaca));
         this.store = store;
         this.viewer = viewer;
         this.hours = hours;
         this.symbols = symbols;
+        this.rules = rules;
         this.clock = clock;
     }
 
@@ -140,14 +148,19 @@ public class QuoteService {
 
     /**
      * 需要時才在背景抓取，立刻返回：盤中一律更新；其他時間只補還沒有報價或還沒有收盤價的股票。
-     * 距離上次嘗試不到 60 秒，或正在抓取，就什麼都不做。
+     * 距離上次嘗試不到 60 秒就什麼都不做。
+     *
+     * @return 這一輪（或正在進行的那一輪）完成時完成；沒有要抓的就是已完成的
      */
-    public void refreshIfDue(String market) {
+    public CompletableFuture<Void> refreshIfDue(String market) {
         ensureLoaded();
         Round round = rounds.get(market);
         synchronized (this) {
-            if (round.running != null || !elapsed(round.startedAt, REFRESH_INTERVAL)) {
-                return;
+            if (round.running != null) {
+                return round.running;
+            }
+            if (!elapsed(round.startedAt, REFRESH_INTERVAL)) {
+                return CompletableFuture.completedFuture(null);
             }
         }
         List<String> codes = trackedCodes(market);
@@ -158,9 +171,8 @@ public class QuoteService {
                 return seen == null || seen.isBefore(closeReady);
             }).toList();
         }
-        if (!codes.isEmpty()) {
-            start(market, codes, REFRESH_INTERVAL, false);
-        }
+        return codes.isEmpty() ? CompletableFuture.completedFuture(null)
+                : start(market, codes, REFRESH_INTERVAL, false);
     }
 
     /** 網頁的「更新」按鈕：等抓取完成才返回。正在抓就等那一輪，10 秒內抓過就不再抓。 */
@@ -223,6 +235,9 @@ public class QuoteService {
         // 檢查來源整批一次請求，先抓；主要來源每檔一次，用剩下的時間
         Map<String, SourceQuote> check = fetch(pair.check(), codes, deadline, now);
         Map<String, SourceQuote> primary = fetch(pair.primary(), codes, deadline, now);
+        if (!check.isEmpty() || !primary.isEmpty()) {
+            fetchedSinceStart.add(market);
+        }
 
         List<LiveQuote> changed = new ArrayList<>();
         List<LiveQuote> confirmed = new ArrayList<>();
@@ -319,8 +334,22 @@ public class QuoteService {
 
     // ---------------------------------------------------------------- 其他 ----
 
+    /** 自選股加上啟用中個股規則的股票。規則的股票不會出現在 GET /api/quotes，但條件通知要用。 */
     private List<String> trackedCodes(String market) {
-        return symbols.findByMarketOrderByCodeAsc(market).stream().map(TrackedSymbol::getCode).toList();
+        Set<String> codes = new TreeSet<>();
+        symbols.findByMarketOrderByCodeAsc(market).forEach(symbol -> codes.add(symbol.getCode()));
+        for (SmartOrderRule rule : rules.findByActiveTrue()) {
+            if ("STOCK".equalsIgnoreCase(rule.getScope()) && market.equalsIgnoreCase(rule.getMarket())
+                    && rule.getCode() != null && !rule.getCode().isBlank()) {
+                codes.add(rule.getCode().trim().toUpperCase());
+            }
+        }
+        return List.copyOf(codes);
+    }
+
+    /** 啟動後有沒有從任何來源拿到過這個市場的資料。 */
+    public boolean hasFetchedSinceStart(String market) {
+        return fetchedSinceStart.contains(market.toUpperCase());
     }
 
     private synchronized void ensureLoaded() {
@@ -351,6 +380,7 @@ public class QuoteService {
             round.finishedAt = null;
         });
         cleanedAt = null;
+        fetchedSinceStart.clear();
         loaded = false;
         elapsedNanos = elapsed;
     }

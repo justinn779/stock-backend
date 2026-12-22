@@ -34,11 +34,16 @@ public class SmartOrderController {
     private final SmartOrderTriggerLogRepository smartOrderTriggerLogRepository;
     private final TelegramSubscriptionRepository telegramSubscriptionRepository;
     private final TelegramNotifierService telegramNotifierService;
+    private final SmartOrderSchedulerService scheduler;
+    private final RuleCheckStore checks;
 
     public SmartOrderController(SmartOrderRuleRepository smartOrderRuleRepository,
             SmartOrderTriggerLogRepository smartOrderTriggerLogRepository,
             TelegramSubscriptionRepository telegramSubscriptionRepository,
-            TelegramNotifierService telegramNotifierService) {
+            TelegramNotifierService telegramNotifierService, SmartOrderSchedulerService scheduler,
+            RuleCheckStore checks) {
+        this.scheduler = scheduler;
+        this.checks = checks;
         this.smartOrderRuleRepository = smartOrderRuleRepository;
         this.smartOrderTriggerLogRepository = smartOrderTriggerLogRepository;
         this.telegramSubscriptionRepository = telegramSubscriptionRepository;
@@ -58,7 +63,11 @@ public class SmartOrderController {
 
     @GetMapping("/rules")
     public List<SmartOrderRuleDto> listRules() {
-        return smartOrderRuleRepository.findAll().stream().map(SmartOrderRuleDto::from).toList();
+        return smartOrderRuleRepository.findAll().stream().map(this::dto).toList();
+    }
+
+    private SmartOrderRuleDto dto(SmartOrderRule rule) {
+        return SmartOrderRuleDto.from(rule, scheduler.armedToday(rule), checks.get(rule.getId()));
     }
 
     public record SaveRuleRequest(String name, String scope, String market, String code, boolean active,
@@ -79,7 +88,7 @@ public class SmartOrderController {
                 SmartOrderConditionCodec.encode(request.intradayConditions()),
                 request.conditionLogic().trim().toUpperCase(),
                 request.maxNotificationsPerDay() == null ? 1 : request.maxNotificationsPerDay(), Instant.now());
-        return ResponseEntity.ok(SmartOrderRuleDto.from(smartOrderRuleRepository.save(rule)));
+        return ResponseEntity.ok(dto(smartOrderRuleRepository.save(rule)));
     }
 
     @PutMapping("/rules/{id}")
@@ -101,14 +110,17 @@ public class SmartOrderController {
             rule.setMaxNotificationsPerDay(
                     request.maxNotificationsPerDay() == null ? 1 : request.maxNotificationsPerDay());
             rule.setArmedDate(null);
+            // 條件可能改了：下一次喚醒或收盤場次用最新的收盤資料重新判斷
+            rule.setEodJudgedDate(null);
             rule.setUpdatedAt(Instant.now());
-            return ResponseEntity.ok(SmartOrderRuleDto.from(smartOrderRuleRepository.save(rule)));
+            return ResponseEntity.ok(dto(smartOrderRuleRepository.save(rule)));
         }).orElse(ResponseEntity.notFound().build());
     }
 
     @DeleteMapping("/rules/{id}")
     public ResponseEntity<Void> deleteRule(@PathVariable Long id) {
         smartOrderRuleRepository.deleteById(id);
+        checks.forget(id);
         return ResponseEntity.noContent().build();
     }
 

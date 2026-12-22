@@ -143,6 +143,22 @@ public class ConditionEvaluator {
         };
     }
 
+    /** 判斷時的實際值，給通知文字使用；拿不到或不認得的條件是 null。 */
+    public String currentValue(SmartOrderCondition condition, String market, String code, QuoteView quote) {
+        try {
+            IndicatorKey key = IndicatorKey.valueOf(condition.indicatorKey());
+            if (key.valueType() == IndicatorKey.ValueType.STRING) {
+                return resolveStringValue(key, market, code);
+            }
+            BigDecimal value = resolveNumberValue(key, market, code, quote);
+            return value == null ? null
+                    : value.setScale(Math.min(Math.max(value.scale(), 0), 4), java.math.RoundingMode.HALF_UP)
+                            .stripTrailingZeros().toPlainString();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     private String resolveStringValue(IndicatorKey key, String market, String code) {
         if (key == IndicatorKey.MACRO_TW_SIGNAL_LIGHT) {
             return latestMacroIndicator().map(MacroIndicator::getSignalLight).orElse(null);

@@ -25,6 +25,11 @@ public final class ExternalHttpClients {
         return builder(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(), READ_TIMEOUT);
     }
 
+    /** 指定連線與讀取逾時，給需要比預設更短的呼叫（例如自我喚醒）。 */
+    public static RestClient.Builder timeoutBuilder(Duration connectTimeout, Duration readTimeout) {
+        return builder(HttpClient.newBuilder().connectTimeout(connectTimeout).build(), readTimeout);
+    }
+
     /** 即時報價用：晚到的報價沒有用，所以比其他來源更早放棄。 */
     public static RestClient.Builder quoteBuilder() {
         return builder(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(QUOTE_TIMEOUT)

@@ -593,12 +593,12 @@ class QuoteFlowTest {
         tw(QuoteOrigin.FUGLE, "2195", "2026-12-21T10:00");
         refreshed();
         rule("PRICE_CHANGE_PCT", "3.3");
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
         verify(telegram, never()).notifyAll(anyString());
 
         jdbc.update("DELETE FROM smart_order_rule");
         rule("PRICE_CHANGE_PCT", "3.29");
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
         verify(telegram).notifyAll(anyString());
         assertThat(log()).containsExactly("SENT:");
     }
@@ -608,31 +608,31 @@ class QuoteFlowTest {
         rule("PRICE_LAST", "1");
         fail(fugle, mis);
         assertThat(view().status()).isEqualTo(QuoteStatus.NO_DATA);
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
         respond(fugle, QuoteOrigin.FUGLE);
         respond(mis, QuoteOrigin.TWSE_MIS);
         tw(QuoteOrigin.FUGLE, "2125", "2026-12-18T13:30");
         assertThat(refreshed().status()).isEqualTo(QuoteStatus.CLOSED);
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
         assertThat(log()).isEmpty();
 
         tw(QuoteOrigin.FUGLE, "2195", "2026-12-21T10:00");
         tw(QuoteOrigin.TWSE_MIS, "2100", "2026-12-21T10:00");
         assertThat(refreshed().status()).isEqualTo(QuoteStatus.MISMATCH);
-        smartOrders.intradayCheckJob();
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
+        smartOrders.runIntraday();
 
         now("2026-12-21T10:06");
         assertThat(view().status()).isEqualTo(QuoteStatus.STALE);
-        smartOrders.intradayCheckJob();
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
+        smartOrders.runIntraday();
         assertThat(log()).containsExactly("SKIPPED:報價來源不一致", "SKIPPED:報價已過期");
         verify(telegram, never()).notifyAll(anyString());
 
         tw(QuoteOrigin.FUGLE, "2195", "2026-12-21T10:06");
         tw(QuoteOrigin.TWSE_MIS, "2195", "2026-12-21T10:06");
         assertThat(refreshed().status()).isEqualTo(QuoteStatus.OK);
-        smartOrders.intradayCheckJob(); // 跳過不佔通知次數
+        smartOrders.runIntraday(); // 跳過不佔通知次數
         verify(telegram).notifyAll(anyString());
     }
 
@@ -645,7 +645,7 @@ class QuoteFlowTest {
         jdbc.update("UPDATE price_history SET volume = CASE WHEN trade_date = ? THEN 2000 ELSE 1000 END", FRIDAY);
         assertThat(view().status()).isEqualTo(QuoteStatus.STALE);
         rule("VOLUME_RATIO", "1.5");
-        smartOrders.intradayCheckJob();
+        smartOrders.runIntraday();
         assertThat(log()).containsExactly("SENT:");
     }
 }
