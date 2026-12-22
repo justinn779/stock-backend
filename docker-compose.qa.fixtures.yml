@@ -37,6 +37,11 @@ services:
       FUGLE_API_KEY: qa-fake
       ALPACA_API_KEY_ID: qa-fake
       ALPACA_API_SECRET_KEY: qa-fake
+      # 006：台股休市日改連假服務（沒有這個路徑，會寫一行警告並沿用 V19 的資料）
+      STOCKWASH_CALENDAR_TW_HOLIDAY_URL: http://sources:8090/twse-openapi/v1/holidaySchedule/holidaySchedule
+      # 006：自我喚醒。預設不呼叫；測試時設 QA_KEEPALIVE_URL=http://localhost:8080（呼叫自己）
+      STOCKWASH_KEEPALIVE_URL: "${QA_KEEPALIVE_URL:-}"
+      STOCKWASH_KEEPALIVE_INTERVAL: "${QA_KEEPALIVE_INTERVAL:-PT10M}"
       STOCKWASH_MACRO_DATASET_URL: http://sources:8090/macro/dataset
       STOCKWASH_TELEGRAM_BASE_URL: http://sources:8090/telegram
       STOCKWASH_SOURCE_REQUEST_INTERVAL: 0s

@@ -98,7 +98,8 @@ public class MarketCalendar {
     /** @return 新增的休市日數，失敗是 -1 */
     public int refreshTw() {
         try {
-            JsonNode rows = json.readTree(http.get().uri(twHolidayUrl).retrieve().body(String.class));
+            // 用位元組讀取再以 UTF-8 解析，對方沒有標示字元集時中文才不會變成亂碼
+            JsonNode rows = json.readTree(http.get().uri(twHolidayUrl).retrieve().body(byte[].class));
             if (!rows.isArray()) {
                 throw new IllegalStateException("回應不是陣列");
             }
@@ -156,7 +157,7 @@ public class MarketCalendar {
     }
 
     private void warnMissingYear(String market, int year) {
-        LocalDate today = LocalDate.now(clock.withZone(ClockConfig.TAIPEI));
+        LocalDate today = clock.instant().atZone(ClockConfig.TAIPEI).toLocalDate();
         synchronized (warnedOn) {
             if (today.equals(warnedOn.get(market + year))) {
                 return;
