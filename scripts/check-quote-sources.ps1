@@ -48,9 +48,23 @@ function Format-Epoch($value, [long]$perSecond = 1) {
 function Format-Value($value) { if ($null -eq $value -or "$value" -eq "") { "（沒有）" } else { "$value" } }
 
 Write-Host "執行時間（台北）：$([TimeZoneInfo]::ConvertTime([DateTimeOffset]::Now, $taipei).ToString('yyyy-MM-dd HH:mm:ss'))"
-$missing = @(@("FUGLE_API_KEY", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY") |
-    Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
-foreach ($name in $missing) { Write-Host "沒有設定環境變數 $name" -ForegroundColor Yellow }
+# 依序找這個視窗（Process）、使用者（User）、電腦（Machine）的環境變數。
+# 用 SetEnvironmentVariable(..., "User") 或系統設定加上的變數，要開新視窗才會出現在 Process，所以另外查。
+$secrets = @{}
+$missing = @()
+foreach ($name in @("FUGLE_API_KEY", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY")) {
+    $found = $null
+    foreach ($scope in @("Process", "User", "Machine")) {
+        $value = [Environment]::GetEnvironmentVariable($name, $scope)
+        if ($null -ne $value -and $value.Trim() -ne "") { $found = $scope; $secrets[$name] = $value.Trim(); break }
+        if ($null -ne $value) { Write-Host "$name 在 $scope 有設定，但值是空的" -ForegroundColor Yellow }
+    }
+    if ($found) { Write-Host "$name：已設定（$found，長度 $($secrets[$name].Length)）" }
+    else {
+        $missing += $name
+        Write-Host "沒有設定環境變數 $name。如果是用 `$$name = ... 設定的，那是 PowerShell 變數，請改成 `$env:$name = ..." -ForegroundColor Yellow
+    }
+}
 
 Write-Host "`n== 台股：證交所 MIS（不需要金鑰）=="
 $channels = ($twCodes | ForEach-Object { "tse_$_.tw", "otc_$_.tw" }) -join "%7C"
@@ -64,7 +78,7 @@ Write-Host "`n== 台股：富果 =="
 if (@($missing) -contains "FUGLE_API_KEY") { Write-Host "略過：缺 FUGLE_API_KEY" -ForegroundColor Yellow }
 else {
     foreach ($code in $twCodes) {
-        $quote = Get-Json "富果 $code" "https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/$code" @{ "X-API-KEY" = $env:FUGLE_API_KEY }
+        $quote = Get-Json "富果 $code" "https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/$code" @{ "X-API-KEY" = $secrets["FUGLE_API_KEY"] }
         if ($null -eq $quote) { continue }
         Write-Host "  日期 $(Format-Value $quote.date)  基準 referencePrice=$(Format-Value $quote.referencePrice)  previousClose=$(Format-Value $quote.previousClose)"
         Write-Host "  成交 lastTrade.price=$(Format-Value $quote.lastTrade.price)  時間 $(Format-Epoch $quote.lastTrade.time 1000000)"
@@ -88,7 +102,7 @@ $alpacaMissing = @(@($missing) | Where-Object { $_ -like "ALPACA_*" })
 if ($alpacaMissing.Count -gt 0) { Write-Host "略過：缺 $($alpacaMissing -join '、')" -ForegroundColor Yellow }
 else {
     $snapshots = Get-Json "Alpaca" "https://data.alpaca.markets/v2/stocks/snapshots?symbols=$($usCodes -join ',')&feed=iex" @{
-        "APCA-API-KEY-ID" = $env:ALPACA_API_KEY_ID; "APCA-API-SECRET-KEY" = $env:ALPACA_API_SECRET_KEY }
+        "APCA-API-KEY-ID" = $secrets["ALPACA_API_KEY_ID"]; "APCA-API-SECRET-KEY" = $secrets["ALPACA_API_SECRET_KEY"] }
     if ($snapshots) {
         foreach ($code in $usCodes) {
             $item = $snapshots.$code
