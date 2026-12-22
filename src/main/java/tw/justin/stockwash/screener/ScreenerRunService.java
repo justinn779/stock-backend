@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import tw.justin.stockwash.job.ExclusiveJob;
+import tw.justin.stockwash.mystrategy.StrategyDataService;
 import tw.justin.stockwash.job.JobLockStore;
 import tw.justin.stockwash.market.MarketHttpClient;
 import tw.justin.stockwash.market.TwDates;
@@ -35,9 +36,12 @@ public class ScreenerRunService {
     private final MarketHttpClient marketHttp;
     private final Clock clock;
     private final ExclusiveJob exclusive;
+    private final StrategyDataService strategyData;
 
     public ScreenerRunService(ScreenerJob job, ScreenerRunStore runStore, ScreenerStore store,
-            ScreenerProperties properties, MarketHttpClient marketHttp, JobLockStore locks, Clock clock) {
+            ScreenerProperties properties, MarketHttpClient marketHttp, JobLockStore locks, Clock clock,
+            StrategyDataService strategyData) {
+        this.strategyData = strategyData;
         this.job = job;
         this.runStore = runStore;
         this.store = store;
@@ -86,6 +90,10 @@ public class ScreenerRunService {
             runStore.finish(run.id(), result.status(), result.failedSource(), result.detail(), Instant.now(clock));
             if (result.failedSource() == null) {
                 log.info("每日篩選結束：{} {}", run.dataDate(), result.status());
+                if (result.status() == ScreenerRunStore.Status.COMPLETED) {
+                    // 007：清單已發布；更新試算資料的工作會等這裡放掉鎖之後才開始
+                    strategyData.afterScreenerPublished(run.dataDate());
+                }
             } else {
                 log.warn("每日篩選沒有發布清單：{} {}，來源 {}，原因：{}", run.dataDate(), result.status(),
                         result.failedSource(), result.detail());

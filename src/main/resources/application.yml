@@ -66,6 +66,9 @@ stockwash:
     # 超過這個時間沒有心跳，就視為中斷、可以接手
     stale-after: ${STOCKWASH_SCREENER_STALE_AFTER:10m}
   # 回測與每週調整（需求 004）。正式環境一律用預設值，較小的數字只給 QA
+  # 007 我的策略：每日選股發布後更新除權息與報酬指數。QA 的固定資料模式沒有這些來源時可以關掉
+  my-strategy:
+    data-sync-enabled: ${STOCKWASH_MY_STRATEGY_DATA_SYNC:true}
   strategy:
     # 退回版本與開關自動更換的憑證，至少 32 個字元，不能和觸發憑證相同。沒設定就拒絕所有變更
     admin-token: ${STOCKWASH_STRATEGY_ADMIN_TOKEN:}

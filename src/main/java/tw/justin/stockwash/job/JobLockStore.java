@@ -20,6 +20,8 @@ public class JobLockStore {
     public static final int SCREENER = 1;
     /** 每週策略調整。 */
     public static final int TUNING = 2;
+    /** 007 我的策略的每日快照。 */
+    public static final int SNAPSHOT = 3;
 
     private final JdbcTemplate jdbc;
 

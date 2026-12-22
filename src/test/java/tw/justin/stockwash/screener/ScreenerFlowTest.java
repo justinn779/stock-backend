@@ -54,7 +54,7 @@ import tw.justin.stockwash.smartorder.TelegramNotifierService.Delivery;
  * 2330 一路上漲加法人買超（偏多），6488 一路下跌加法人賣超（偏空），1101 成交金額太小。
  */
 @SpringBootTest(properties = { "spring.datasource.url=jdbc:h2:mem:flow;DB_CLOSE_DELAY=-1",
-        "stockwash.scheduler.enabled=false", "stockwash.screener.backfill-days=65",
+        "stockwash.scheduler.enabled=false", "stockwash.my-strategy.data-sync-enabled=false", "stockwash.screener.backfill-days=65",
         "stockwash.screener.trigger-token=test-trigger" })
 @AutoConfigureMockMvc
 class ScreenerFlowTest {

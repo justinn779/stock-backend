@@ -8,7 +8,11 @@ public enum MarketSource {
     TWSE_MARGIN, TPEX_MARGIN,
     TWSE_VALUATION, TPEX_VALUATION,
     TWSE_REVENUE, TPEX_REVENUE,
-    MACRO;
+    MACRO,
+    /** 007：除權息、減資、面額變更、ETF 分割 */
+    TWSE_EVENT, TPEX_EVENT,
+    /** 007：加權股價報酬指數（含股利） */
+    TWSE_INDEX_TR;
 
     public static MarketSource price(Exchange exchange) {
         return valueOf(exchange + "_PRICE");

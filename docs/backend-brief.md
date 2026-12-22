@@ -20,7 +20,8 @@
 | 即時報價（010） | `quote`：`QuoteService`、`QuotePicker`、`QuoteViewer`、四個 `*QuoteFeed` |
 | 條件通知／智慧單（006） | `smartorder`：`SmartOrderSchedulerService`、`ConditionEvaluator`、`RuleCheckStore`、`AlertMessage`、`TelegramNotifierService` |
 | 交易時段、休市日、喚醒 | `schedule`：`MarketHoursService`、`MarketCalendar`、`KeepAliveService`、`DailyIngestionScheduler`；`api/HealthController` |
-| 長時間工作的互斥 | `job`：`ExclusiveJob`、`JobLockStore`（資料庫鎖加心跳，篩選與調整共用） |
+| 長時間工作的互斥 | `job`：`ExclusiveJob`、`JobLockStore`（資料庫鎖加心跳；1 篩選、2 調整、3 試算資料） |
+| 我的策略的試算資料（007-1，進行中） | `mystrategy`：`StrategyDataService`（每日選股發布後）、`CorporateEventSync`、`TotalReturnIndexSync`、`AdjustmentFactors`；來源在 `market/EventReportClient` |
 
 API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
 
@@ -52,7 +53,7 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
 
 ## 3. 資料表與 migration
 
-- Flyway 的 `src/main/resources/db/migration/V{n}__說明.sql`，目前到 V19。**已經進 main 的 migration 不能改**，要改就新增下一號。
+- Flyway 的 `src/main/resources/db/migration/V{n}__說明.sql`，目前到 V20（007-1：`corporate_event`、`corporate_event_progress`、`strategy_snapshot`、`screener_lock` 第 3 列）。**已經進 main 的 migration 不能改**，要改就新增下一號。
 - 寫法要同時能在 H2 和 PostgreSQL 執行：避免用關鍵字當欄位名（V19 的休市日欄位因此叫 `holiday_date`），日期常數寫 `DATE '2026-01-01'`。
 - 只新增資料表或可為空的欄位，不改舊資料，除非 spec 明寫。
 - 新 migration 合併前，要用 QA 環境（PostgreSQL）啟動一次 jar，確認 Flyway 成功。
@@ -125,5 +126,6 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
   - 某一年沒有資料時，平日都當交易日。
   - 美股提早收盤（13:00）的日子仍當作 16:00 收盤。
 - **證交所 OpenAPI 的回應沒有標示字元集**，要用位元組讀取、再以 UTF-8 解析。
+- **007 事件來源**：查無資料時證交所回「沒有符合條件的資料」、櫃買回空 `data`，其他都算失敗。欄位依標題找（見 `EventTableReader`）。會觸發每日選股的測試要設 `stockwash.my-strategy.data-sync-enabled=false`，否則會連到真的證交所。
 - 美股盤中按「更新」，會把當天還沒收盤的日線存進資料庫。報價邏輯會把收盤前存的日線排除，但其他地方讀日線時要注意。
 - 舊的 `/api/*/run` 端點用 GET 觸發抓取，是歷史包袱（見 `api.md` 末段），不要再新增這種寫法。

@@ -79,7 +79,7 @@ import tw.justin.stockwash.strategy.TuningRunStore.Subject;
 
 /** 每日選股加上每週調整的整條流程。股價是固定種子的隨機走勢，只有外部來源是假的。 */
 @SpringBootTest(properties = { "spring.datasource.url=jdbc:h2:mem:strategy;DB_CLOSE_DELAY=-1",
-        "stockwash.scheduler.enabled=false", "stockwash.screener.trigger-token=test-trigger",
+        "stockwash.scheduler.enabled=false", "stockwash.my-strategy.data-sync-enabled=false", "stockwash.screener.trigger-token=test-trigger",
         "stockwash.strategy.admin-token=" + StrategyFlowTest.ADMIN_TOKEN, "stockwash.strategy.backtest-days=20",
         "stockwash.strategy.validation-days=8", "stockwash.strategy.min-tuning-trades=10",
         "stockwash.strategy.min-validation-trades=5" })
