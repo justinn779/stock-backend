@@ -19,16 +19,19 @@ $twCodes = @("2330", "0050", "6488") # 6488 是上櫃
 $usCodes = @("AAPL", "NVDA")
 $taipei = [TimeZoneInfo]::FindSystemTimeZoneById("Taipei Standard Time")
 
+# 和後端相同的瀏覽器 User-Agent。MIS 盤中會讓 PowerShell 預設的 User-Agent 等一分鐘以上才回應
+$browser = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
 function Get-Json([string]$label, [string]$url, [hashtable]$headers = @{}) {
     try {
-        $response = Invoke-WebRequest $url -Headers $headers -UseBasicParsing -TimeoutSec 10
+        $response = Invoke-WebRequest $url -Headers $headers -UserAgent $browser -UseBasicParsing -TimeoutSec 10
         Write-Host "[$label] HTTP $($response.StatusCode)" -ForegroundColor Green
         return $response.Content | ConvertFrom-Json
     }
     catch {
         # 錯誤訊息可能帶有網址，只印狀態碼或類型
         $reply = $_.Exception.Response
-        $reason = if ($reply) { "HTTP $([int]$reply.StatusCode)" } else { $_.Exception.GetType().Name }
+        $reason = if ($reply) { "HTTP $([int]$reply.StatusCode)" } else { "$($_.Exception.GetType().Name)（$($_.Exception.Status)）" }
         Write-Host "[$label] 失敗：$reason" -ForegroundColor Red
         return $null
     }
@@ -90,7 +93,7 @@ else {
 
 Write-Host "`n== 美股：Yahoo（不需要金鑰）=="
 foreach ($code in $usCodes) {
-    $chart = Get-Json "Yahoo $code" "https://query1.finance.yahoo.com/v8/finance/chart/$code" @{ "User-Agent" = "Mozilla/5.0" }
+    $chart = Get-Json "Yahoo $code" "https://query1.finance.yahoo.com/v8/finance/chart/$code"
     if ($null -eq $chart) { continue }
     $meta = $chart.chart.result[0].meta
     Write-Host "  價格 $(Format-Value $meta.regularMarketPrice)  時間（台北）$(Format-Epoch $meta.regularMarketTime)  previousClose=$(Format-Value $meta.previousClose)"
