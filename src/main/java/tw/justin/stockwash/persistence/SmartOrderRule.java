@@ -62,6 +62,10 @@ public class SmartOrderRule {
     @Column(name = "armed_date")
     private LocalDate armedDate;
 
+    /** 收盤判斷用的是哪一個交易日的資料，同一天只判斷一次。最後一次檢查的欄位由 RuleCheckStore 直接讀寫，不在這裡。 */
+    @Column(name = "eod_judged_date")
+    private LocalDate eodJudgedDate;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -199,5 +203,13 @@ public class SmartOrderRule {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public LocalDate getEodJudgedDate() {
+        return eodJudgedDate;
+    }
+
+    public void setEodJudgedDate(LocalDate eodJudgedDate) {
+        this.eodJudgedDate = eodJudgedDate;
     }
 }

@@ -73,7 +73,9 @@ powershell -ExecutionPolicy Bypass -File scripts/qa-env.ps1 -Action time -Now 20
 | 環境變數 | 說明 |
 | --- | --- |
 | `STOCKWASH_FIXED_NOW_TICKS=true` | 時間從 `-Now` 開始正常前進，用來測報價過期、來源恢復 |
-| `QA_SCHEDULER_ENABLED=true` | 開啟排程，用來測智慧單的盤中判斷（每分鐘一次） |
+| `QA_SCHEDULER_ENABLED=true` | 開啟排程，用來測條件通知：盤中每 30 秒檢查、收盤判斷、啟動與喚醒時補做 |
+| `QA_KEEPALIVE_URL=http://localhost:8080` | 開啟自我喚醒，呼叫測試環境自己的 `/api/health/wake`；空白（預設）不呼叫 |
+| `QA_KEEPALIVE_INTERVAL=PT1M` | 自我喚醒的間隔，預設 `PT10M`（10 分鐘） |
 
 沒有加 `-Fixtures` 時行為和以前相同，仍連真實來源。
 

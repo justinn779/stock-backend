@@ -11,8 +11,8 @@ import org.springframework.stereotype.Service;
 import tw.justin.stockwash.config.ClockConfig;
 
 /**
- * 簡化版交易時段判斷：只看星期與時間，不接假日行事曆，也不認得美股提早收盤日。
- * 給智慧單的盤中評估和即時報價使用。
+ * 交易時段判斷：台股台北 09:00～13:30，美股紐約 09:30～16:00（夏令、冬令由時區換算），扣掉休市日。
+ * 不認得美股提早收盤日。給條件通知的盤中檢查和即時報價使用。
  */
 @Service
 public class MarketHoursService {
@@ -24,9 +24,11 @@ public class MarketHoursService {
     private static final LocalTime US_CLOSE_READY = LocalTime.of(16, 20);
 
     private final Clock clock;
+    private final MarketCalendar calendar;
 
-    public MarketHoursService(Clock clock) {
+    public MarketHoursService(Clock clock, MarketCalendar calendar) {
         this.clock = clock;
+        this.calendar = calendar;
     }
 
     public static ZoneId zone(String market) {
@@ -34,11 +36,11 @@ public class MarketHoursService {
     }
 
     public boolean isTwMarketOpen() {
-        return isOpen(clock.instant().atZone(ClockConfig.TAIPEI), 9 * 60, 13 * 60 + 30);
+        return isOpen("TW", clock.instant().atZone(ClockConfig.TAIPEI), 9 * 60, 13 * 60 + 30);
     }
 
     public boolean isUsMarketOpen() {
-        return isOpen(clock.instant().atZone(NEW_YORK), 9 * 60 + 30, 16 * 60);
+        return isOpen("US", clock.instant().atZone(NEW_YORK), 9 * 60 + 30, 16 * 60);
     }
 
     public boolean isOpen(String market) {
@@ -60,21 +62,35 @@ public class MarketHoursService {
         return date.atTime(time).atZone(zone(market)).toInstant();
     }
 
-    /** 最近一個已經可以取得收盤價的平日。遇到假日時不是真的交易日。 */
+    /** 最近一個已經可以取得收盤價的交易日。 */
     public LocalDate lastClosedWeekday(String market) {
-        LocalDate date = today(market);
-        while (isWeekend(date.getDayOfWeek()) || clock.instant().isBefore(closeReadyAt(market, date))) {
-            date = date.minusDays(1);
+        LocalDate date = calendar.tradingDayOnOrBefore(market, today(market));
+        while (clock.instant().isBefore(closeReadyAt(market, date))) {
+            date = calendar.tradingDayOnOrBefore(market, date.minusDays(1));
         }
         return date;
     }
 
-    private static boolean isOpen(ZonedDateTime now, int openMinute, int closeMinute) {
+    public boolean isTradingDay(String market, LocalDate date) {
+        return calendar.isTradingDay(market, date);
+    }
+
+    /** 這一天之後的第一個交易日（當地日期）。 */
+    public LocalDate nextTradingDay(String market, LocalDate date) {
+        return calendar.nextTradingDay(market, date);
+    }
+
+    public LocalDate tradingDayOnOrBefore(String market, LocalDate date) {
+        return calendar.tradingDayOnOrBefore(market, date);
+    }
+
+    private boolean isOpen(String market, ZonedDateTime now, int openMinute, int closeMinute) {
         int minuteOfDay = now.getHour() * 60 + now.getMinute();
-        return !isWeekend(now.getDayOfWeek()) && minuteOfDay >= openMinute && minuteOfDay <= closeMinute;
+        return calendar.isTradingDay(market, now.toLocalDate()) && minuteOfDay >= openMinute
+                && minuteOfDay <= closeMinute;
     }
 
     public static boolean isWeekend(DayOfWeek day) {
-        return day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY;
+        return MarketCalendar.isWeekend(day);
     }
 }

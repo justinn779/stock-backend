@@ -30,6 +30,14 @@ stockwash:
     api-key: ${FUGLE_API_KEY:}
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
+  # 006：每 10 分鐘從公開網址呼叫自己，讓 Render 不休眠。網址空白就不呼叫（本機、QA 預設）
+  keepalive:
+    enabled: ${STOCKWASH_KEEPALIVE_ENABLED:true}
+    url: ${STOCKWASH_KEEPALIVE_URL:${RENDER_EXTERNAL_URL:}}
+    interval: ${STOCKWASH_KEEPALIVE_INTERVAL:PT10M}
+  # 006：台股休市日每天從證交所更新
+  calendar:
+    tw-holiday-url: ${STOCKWASH_CALENDAR_TW_HOLIDAY_URL:https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule}
   # 外部來源的網址。只有 QA 的固定資料模式會覆寫
   sources:
     twse-base-url: ${STOCKWASH_TWSE_BASE_URL:https://www.twse.com.tw}

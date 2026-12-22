@@ -1,0 +1,40 @@
+# 喚醒後端（需求 006）：開盤前呼叫 /api/health/wake，萬一後端已經休眠，讓盤中的條件通知照常檢查。
+# 平常後端每 10 分鐘自己呼叫自己；這裡只是備援。不是部署 workflow，不會更新程式。
+# 網址可用 repository variable BACKEND_URL 覆寫，沒有設定就用正式環境的公開網址。合併到 main 後排程才會生效。
+name: 喚醒後端
+
+on:
+  schedule:
+    # UTC；台北時間週一到週五 08:40（台股開盤前），21:10、22:10（美股開盤前，夏令、冬令各對一次）。
+    # GitHub 的排程常延遲 5～15 分鐘，所以提早。
+    - cron: '40 0 * * 1-5'
+    - cron: '10 13 * * 1-5'
+    - cron: '10 14 * * 1-5'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wake-backend
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 呼叫喚醒端點
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://stockwash-backend.onrender.com' }}
+        run: |
+          # 冷啟動約 1 分鐘，所以逾時 120 秒；失敗重試 3 次
+          for attempt in 1 2 3 4; do
+            if body=$(curl -fsS --max-time 120 "${BACKEND_URL%/}/api/health/wake"); then
+              echo "第 $attempt 次成功：$body"
+              exit 0
+            fi
+            echo "第 $attempt 次失敗"
+            [ "$attempt" -lt 4 ] && sleep 30
+          done
+          echo "::error::喚醒失敗"
+          exit 1
