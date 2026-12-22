@@ -48,8 +48,8 @@ function Format-Epoch($value, [long]$perSecond = 1) {
 function Format-Value($value) { if ($null -eq $value -or "$value" -eq "") { "（沒有）" } else { "$value" } }
 
 Write-Host "執行時間（台北）：$([TimeZoneInfo]::ConvertTime([DateTimeOffset]::Now, $taipei).ToString('yyyy-MM-dd HH:mm:ss'))"
-$missing = @("FUGLE_API_KEY", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY") |
-    Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
+$missing = @(@("FUGLE_API_KEY", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY") |
+    Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
 foreach ($name in $missing) { Write-Host "沒有設定環境變數 $name" -ForegroundColor Yellow }
 
 Write-Host "`n== 台股：證交所 MIS（不需要金鑰）=="
@@ -61,7 +61,7 @@ foreach ($row in @($mis.msgArray | Where-Object { $_.c })) {
 }
 
 Write-Host "`n== 台股：富果 =="
-if ($missing -contains "FUGLE_API_KEY") { Write-Host "略過：缺 FUGLE_API_KEY" -ForegroundColor Yellow }
+if (@($missing) -contains "FUGLE_API_KEY") { Write-Host "略過：缺 FUGLE_API_KEY" -ForegroundColor Yellow }
 else {
     foreach ($code in $twCodes) {
         $quote = Get-Json "富果 $code" "https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/$code" @{ "X-API-KEY" = $env:FUGLE_API_KEY }
@@ -83,7 +83,9 @@ foreach ($code in $usCodes) {
 }
 
 Write-Host "`n== 美股：Alpaca =="
-if ($missing -like "ALPACA_*") { Write-Host "略過：缺 $(($missing -like 'ALPACA_*') -join '、')" -ForegroundColor Yellow }
+# 只缺一個時 $missing 是字串，-like 會回傳 True/False，所以先包成陣列
+$alpacaMissing = @(@($missing) | Where-Object { $_ -like "ALPACA_*" })
+if ($alpacaMissing.Count -gt 0) { Write-Host "略過：缺 $($alpacaMissing -join '、')" -ForegroundColor Yellow }
 else {
     $snapshots = Get-Json "Alpaca" "https://data.alpaca.markets/v2/stocks/snapshots?symbols=$($usCodes -join ',')&feed=iex" @{
         "APCA-API-KEY-ID" = $env:ALPACA_API_KEY_ID; "APCA-API-SECRET-KEY" = $env:ALPACA_API_SECRET_KEY }
