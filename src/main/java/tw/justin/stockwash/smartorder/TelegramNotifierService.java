@@ -165,6 +165,6 @@ public class TelegramNotifierService {
         }
         telegramSubscriptionRepository.save(new TelegramSubscription(chatId, Instant.now(), true));
         log.info("智慧單：新綁定 Telegram chat_id={}", chatId);
-        sendMessage(chatId, "已綁定成功，之後智慧單條件成立時會從這裡通知你。");
+        sendMessage(chatId, "已綁定成功，之後條件通知的條件成立時會從這裡通知你。");
     }
 }

@@ -574,4 +574,20 @@ class StrategyFlowTest {
                             containsStringIgnoringCase("authorization")));
         }
     }
+
+    /** 005：改名前存進資料庫的「進榜門檻」，讀出時換成「入選最低分數」，不改寫資料。 */
+    @Test
+    void legacyThresholdNameIsRenamedWhenRead() {
+        strategies.addVersion("v1", "進榜門檻 0.30 → 0.35", StrategyParams.V1, Instant.parse("2026-12-20T00:00:00Z"));
+        assertThat(strategies.versions()).extracting(StrategyStore.Version::changeSummary)
+                .contains("入選最低分數 0.30 → 0.35").doesNotContain("進榜門檻 0.30 → 0.35");
+        assertThat(jdbc.queryForObject("SELECT change_summary FROM strategy_version WHERE version = 'v2'",
+                String.class)).isEqualTo("進榜門檻 0.30 → 0.35");
+
+        TuningRunStore.Run run = runs.create(LocalDate.of(2026, 12, 19), "v1",
+                new TuningSettings(250, 60, 300, 100, new BigDecimal("0.585")), Instant.parse("2026-12-20T00:00:00Z"));
+        jdbc.update("UPDATE strategy_run SET candidate_change = ? WHERE id = ?", "RSI 權重 2 → 3、進榜門檻 0.30 → 0.25",
+                run.id());
+        assertThat(runs.find(run.id()).orElseThrow().candidateChange()).isEqualTo("RSI 權重 2 → 3、入選最低分數 0.30 → 0.25");
+    }
 }
