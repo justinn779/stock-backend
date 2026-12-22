@@ -1,61 +1,52 @@
 package tw.justin.stockwash.api;
 
-import java.util.ArrayList;
-import java.util.Collections;
+import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import tw.justin.stockwash.persistence.CleanQuote;
-import tw.justin.stockwash.persistence.CleanQuoteRepository;
-import tw.justin.stockwash.persistence.TrackedSymbol;
-import tw.justin.stockwash.persistence.TrackedSymbolRepository;
+import tw.justin.stockwash.quote.QuoteService;
+import tw.justin.stockwash.quote.QuoteStore;
+import tw.justin.stockwash.screener.ScreenerDtos;
 
-/**
- * 給前端儀表板用的清洗後報價查詢端點。
- */
+/** 即時報價。 */
 @RestController
 public class QuoteController {
 
-    private final CleanQuoteRepository cleanQuoteRepository;
-    private final TrackedSymbolRepository trackedSymbolRepository;
+    private final QuoteService quotes;
+    private final QuoteStore store;
 
-    public QuoteController(CleanQuoteRepository cleanQuoteRepository,
-            TrackedSymbolRepository trackedSymbolRepository) {
-        this.cleanQuoteRepository = cleanQuoteRepository;
-        this.trackedSymbolRepository = trackedSymbolRepository;
+    public QuoteController(QuoteService quotes, QuoteStore store) {
+        this.quotes = quotes;
+        this.store = store;
     }
 
+    public record HistoryPoint(String ts, BigDecimal price) {
+    }
+
+    /** 立刻回傳現有資料，需要時在背景補抓，下一次讀取才會看到新的。 */
     @GetMapping("/api/quotes")
-    public List<QuoteSummaryDto> latest(@RequestParam(required = false) String market) {
-        List<TrackedSymbol> symbols = symbolsForMarket(market);
-        List<QuoteSummaryDto> result = new ArrayList<>();
-        for (TrackedSymbol symbol : symbols) {
-            List<CleanQuote> history = cleanQuoteRepository.findTop50BySymbolOrderByTsDesc(symbol.getCode());
-            if (!history.isEmpty()) {
-                result.add(QuoteSummaryDto.from(history.get(0), symbol));
-            }
-        }
-        return result;
+    public List<QuoteDto> latest(@RequestParam(required = false) String market) {
+        QuoteService.MARKETS.stream().filter(m -> market == null || m.equalsIgnoreCase(market))
+                .forEach(quotes::refreshIfDue);
+        return current(market);
+    }
+
+    /** 網頁的「更新」按鈕：等抓取完成才回傳。 */
+    @GetMapping("/api/ingestion/run")
+    public List<QuoteDto> refresh() {
+        quotes.refreshNow();
+        return current(null);
     }
 
     @GetMapping("/api/quotes/{symbol}/history")
-    public List<QuoteSummaryDto> history(@PathVariable String symbol) {
-        List<CleanQuote> history = new ArrayList<>(cleanQuoteRepository.findTop50BySymbolOrderByTsDesc(symbol));
-        Collections.reverse(history);
-        return history.stream().map(QuoteSummaryDto::from).toList();
+    public List<HistoryPoint> history(@PathVariable String symbol) {
+        return store.history(symbol).stream()
+                .map(p -> new HistoryPoint(ScreenerDtos.timestamp(p.tradeTime()), p.price())).toList();
     }
 
-    private List<TrackedSymbol> symbolsForMarket(String market) {
-        if ("TW".equalsIgnoreCase(market)) {
-            return trackedSymbolRepository.findByMarketOrderByCodeAsc("TW");
-        }
-        if ("US".equalsIgnoreCase(market)) {
-            return trackedSymbolRepository.findByMarketOrderByCodeAsc("US");
-        }
-        List<TrackedSymbol> all = new ArrayList<>(trackedSymbolRepository.findByMarketOrderByCodeAsc("TW"));
-        all.addAll(trackedSymbolRepository.findByMarketOrderByCodeAsc("US"));
-        return all;
+    private List<QuoteDto> current(String market) {
+        return quotes.views(market).entrySet().stream().map(e -> QuoteDto.from(e.getKey(), e.getValue())).toList();
     }
 }

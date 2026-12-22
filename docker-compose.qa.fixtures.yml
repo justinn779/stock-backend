@@ -23,10 +23,20 @@ services:
         condition: service_healthy
     environment:
       STOCKWASH_FIXED_NOW: "${QA_FIXED_NOW}"
+      # true：時間從 QA_FIXED_NOW 開始前進，用來測報價過期、來源恢復和智慧單
+      STOCKWASH_FIXED_NOW_TICKS: "${STOCKWASH_FIXED_NOW_TICKS:-false}"
+      # true：開啟排程（智慧單盤中每分鐘判斷）。排程依真實時間觸發，是否盤中則看上面的時間
+      STOCKWASH_SCHEDULER_ENABLED: "${QA_SCHEDULER_ENABLED:-false}"
       STOCKWASH_TWSE_BASE_URL: http://sources:8090/twse
       STOCKWASH_TWSE_OPENAPI_BASE_URL: http://sources:8090/twse-openapi
       STOCKWASH_TPEX_BASE_URL: http://sources:8090/tpex
       STOCKWASH_YAHOO_BASE_URL: http://sources:8090/yahoo
+      STOCKWASH_TW_MIS_BASE_URL: http://sources:8090/mis
+      STOCKWASH_FUGLE_BASE_URL: http://sources:8090/fugle
+      STOCKWASH_ALPACA_BASE_URL: http://sources:8090/alpaca
+      FUGLE_API_KEY: qa-fake
+      ALPACA_API_KEY_ID: qa-fake
+      ALPACA_API_SECRET_KEY: qa-fake
       STOCKWASH_MACRO_DATASET_URL: http://sources:8090/macro/dataset
       STOCKWASH_TELEGRAM_BASE_URL: http://sources:8090/telegram
       STOCKWASH_SOURCE_REQUEST_INTERVAL: 0s

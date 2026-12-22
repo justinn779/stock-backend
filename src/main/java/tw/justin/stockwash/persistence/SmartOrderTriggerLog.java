@@ -32,7 +32,7 @@ public class SmartOrderTriggerLog {
     @Column(name = "matched_conditions_snapshot", columnDefinition = "TEXT")
     private String matchedConditionsSnapshot;
 
-    /** SENT or FAILED */
+    /** SENT、FAILED，或報價不可靠而沒有判斷的 SKIPPED */
     @Column(name = "notify_status", nullable = false, length = 10)
     private String notifyStatus;
 

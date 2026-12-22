@@ -77,6 +77,15 @@ public enum IndicatorKey {
         this.valueType = valueType;
     }
 
+    /** 要用即時報價計算。報價不可靠時，包含這種條件的規則整條不判斷。 */
+    public boolean needsQuote() {
+        return switch (this) {
+            case PRICE_LAST, PRICE_CHANGE_PCT, PRICE_VS_MA5, PRICE_VS_MA10, PRICE_VS_MA20, BOLL_UPPER_DIFF,
+                    BOLL_LOWER_DIFF -> true;
+            default -> false;
+        };
+    }
+
     public String label() {
         return label;
     }

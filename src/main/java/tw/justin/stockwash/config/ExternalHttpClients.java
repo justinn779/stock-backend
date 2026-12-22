@@ -15,12 +15,22 @@ public final class ExternalHttpClients {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(8);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
+    /** 即時報價每一次請求的上限。 */
+    public static final Duration QUOTE_TIMEOUT = Duration.ofSeconds(8);
 
     private ExternalHttpClients() {
     }
 
     public static RestClient.Builder timeoutBuilder() {
         return builder(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(), READ_TIMEOUT);
+    }
+
+    /** 即時報價用：晚到的報價沒有用，所以比其他來源更早放棄。 */
+    public static RestClient.Builder quoteBuilder() {
+        return builder(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(QUOTE_TIMEOUT)
+                .build(), QUOTE_TIMEOUT)
+                .defaultHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                        + " (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
     }
 
     /** 證交所要先取得首頁 cookie 才會回覆真正的資料，所以需要保留 cookie 的版本。 */

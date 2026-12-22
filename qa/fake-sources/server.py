@@ -12,11 +12,12 @@ import sys
 import threading
 import time
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+from zoneinfo import ZoneInfo
 
 TAIPEI = timezone(timedelta(hours=8))
 CHAT_ID = 1001
@@ -24,7 +25,10 @@ FAULT_MODES = {"error", "pending", "timeout", "partial", "wrong_date"}
 SOURCES = {
     "TWSE_PRICE", "TPEX_PRICE", "TWSE_INSTITUTIONAL", "TPEX_INSTITUTIONAL", "TWSE_MARGIN", "TPEX_MARGIN",
     "TWSE_VALUATION", "TPEX_VALUATION", "TWSE_REVENUE", "TPEX_REVENUE", "MACRO", "YAHOO_MINUTE", "TELEGRAM",
+    "FUGLE", "TWSE_MIS", "YAHOO", "ALPACA",
 }
+QUOTE_SOURCES = {"FUGLE": TAIPEI, "TWSE_MIS": TAIPEI, "YAHOO": ZoneInfo("America/New_York"),
+                 "ALPACA": ZoneInfo("America/New_York")}
 FILES = {
     "stocks": ["code", "name", "exchange"],
     "holidays": ["date"],
@@ -35,6 +39,7 @@ FILES = {
     "revenue": ["year_month", "code", "revenue", "mom", "yoy"],
     "macro": ["year_month", "leading", "coincident", "lagging", "score", "light"],
     "minutes": ["date", "code", "time", "open", "high", "low", "close"],
+    "quotes": ["source", "code", "date", "time", "price", "reference", "reference_date", "z"],
     "faults": ["source", "date", "mode"],
 }
 REQUIRED_FILES = {"stocks", "prices"}
@@ -84,6 +89,10 @@ def expand_times(text):
     return range(minutes[0], minutes[-1] + 1)
 
 
+def real(value):
+    return None if value is None else float(value)
+
+
 def number(text):
     return Decimal(text.replace(",", "")) if text else None
 
@@ -124,6 +133,7 @@ class Fixtures:
                     close = number(row["close"])
                     bars[minute] = None if close is None else {
                         k: number(row[k]) or close for k in ("open", "high", "low", "close")}
+        self.quotes = quote_table(read_rows(folder, "quotes"))
         self.faults = [check_fault(row) for row in read_rows(folder, "faults")]
 
     def _check_code(self, name, code):
@@ -155,6 +165,28 @@ def check_fault(row):
     return {"source": row["source"], "date": day, "mode": row["mode"]}
 
 
+def quote_table(rows):
+    """{(來源, 代號): 報價}，後面的列蓋掉前面的。"""
+    result = {}
+    for raw in rows:
+        row = {key: str(raw.get(key) or "").strip() for key in FILES["quotes"]}
+        if row["source"] not in QUOTE_SOURCES:
+            raise FixtureError(f"quotes：不認得的來源 {row['source']}")
+        try:
+            day = date.fromisoformat(row["date"])
+            clock = dtime.fromisoformat(row["time"]) if row["time"] else None
+            price, reference = number(row["price"]), number(row["reference"])
+            reference_day = date.fromisoformat(row["reference_date"]) if row["reference_date"] else day
+        except (ValueError, ArithmeticError) as e:
+            raise FixtureError(f"quotes 的 {row['source']} {row['code']} 格式有錯：{e}") from e
+        if not row["code"] or (price is not None and clock is None):
+            raise FixtureError("quotes：code 必填，有 price 時 time 也必填")
+        result[(row["source"], row["code"])] = {
+            "day": day, "price": price, "reference": reference, "reference_day": reference_day, "z": row["z"] or "-",
+            "at": datetime.combine(day, clock, QUOTE_SOURCES[row["source"]]) if price is not None else None}
+    return result
+
+
 class State:
     def __init__(self, folder):
         self.folder = folder
@@ -163,6 +195,7 @@ class State:
         self.checked_at = 0.0
         self.fixtures = None
         self.faults = None  # None 代表使用 faults.csv；用控制介面設定後以這裡為準
+        self.quotes = None  # None 代表使用 quotes.csv；用控制介面設定後以這裡為準
         self.messages = []
         self.requests = []
         self.subscriber = True
@@ -179,6 +212,10 @@ class State:
                 self.stamp = stamp
             self.checked_at = time.monotonic()
             return self.fixtures
+
+    def quote(self, source, code):
+        table = self.load().quotes if self.quotes is None else self.quotes
+        return table.get((source, code))
 
     def fault(self, source, day=None):
         active = self.load().faults if self.faults is None else self.faults
@@ -387,6 +424,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.revenue(path)
             elif path == "/twse/exchangeReport/STOCK_DAY":
                 self.stock_day(query)
+            elif path == "/mis":
+                self.mis(query)
+            elif path.startswith("/fugle/intraday/quote/"):
+                self.fugle(path.rsplit("/", 1)[1])
+            elif path == "/alpaca/v2/stocks/snapshots":
+                self.alpaca(query)
+            elif path.startswith("/yahoo/v8/finance/chart/") and "interval" not in query:
+                self.yahoo_quote(path.rsplit("/", 1)[1])
             elif path.startswith("/yahoo/v8/finance/chart/"):
                 self.yahoo(path.rsplit("/", 1)[1], query)
             elif path == "/macro/dataset":
@@ -475,6 +520,73 @@ class Handler(BaseHTTPRequestHandler):
             result = result[:len(result) // 2]
         self.reply(result)
 
+    # 四個即時報價來源：依 quotes.csv 或 /__control/quotes 的內容，用真實來源的格式回覆
+
+    def quote(self, source, code):
+        return None if self.state.fault(source) == "pending" else self.state.quote(source, code)
+
+    def mis(self, query):
+        if self.faulted("TWSE_MIS"):
+            return
+        rows = []
+        for channel in query.get("ex_ch", "").split("|"):
+            # 真實來源查錯市場時會多一筆 c 是空字串的資料；這裡固定由上市那一筆回覆
+            code = channel.removeprefix("tse_").removesuffix(".tw") if channel.startswith("tse_") else ""
+            quote = self.quote("TWSE_MIS", code)
+            if not quote:
+                rows.append({"c": "", "z": "-"})
+                continue
+            traded = quote["price"] is not None
+            at = quote["at"].strftime("%H:%M:%S") if traded else "09:00:00"
+            row = {"c": code, "d": quote["day"].strftime("%Y%m%d"), "t": at, "z": quote["z"],
+                   "v": "100" if traded else "0", "y": f"{quote['reference']:.4f}" if quote["reference"] else "-"}
+            if traded:
+                row["trade"] = {"t": at, "z": f"{quote['price']:.4f}"}
+            rows.append(row)
+        self.reply({"msgArray": rows, "rtcode": "0000", "rtmessage": "OK"})
+
+    def fugle(self, code):
+        if self.faulted("FUGLE"):
+            return
+        quote = self.quote("FUGLE", code)
+        if not quote:
+            self.reply({"statusCode": 404, "message": "Resource Not Found"}, 404)
+            return
+        # lastPrice（含試撮）和 previousClose（沒有除權息調整）故意給錯的值，用到就會被測出來
+        body = {"date": quote["day"].isoformat(), "symbol": code, "lastPrice": 9999, "previousClose": 9999,
+                "referencePrice": real(quote["reference"])}
+        if quote["price"] is not None:
+            micros = int(quote["at"].timestamp()) * 1_000_000
+            body.update(closePrice=real(quote["price"]), closeTime=micros,
+                        lastTrade={"price": real(quote["price"]), "size": 1, "time": micros})
+        self.reply(body)
+
+    def yahoo_quote(self, code):
+        if self.faulted("YAHOO"):
+            return
+        quote = self.quote("YAHOO", code)
+        if not quote:
+            self.reply({"chart": {"result": None, "error": {"code": "Not Found"}}}, 404)
+            return
+        session = datetime.combine(quote["reference_day"], dtime(9, 30), QUOTE_SOURCES["YAHOO"])
+        meta = {"symbol": code, "previousClose": real(quote["reference"]),
+                "tradingPeriods": [[{"start": int(session.timestamp())}]]}
+        if quote["price"] is not None:
+            meta.update(regularMarketPrice=real(quote["price"]), regularMarketTime=int(quote["at"].timestamp()))
+        self.reply({"chart": {"result": [{"meta": meta}], "error": None}})
+
+    def alpaca(self, query):
+        if self.faulted("ALPACA"):
+            return
+        result = {}
+        for code in query.get("symbols", "").split(","):
+            quote = self.quote("ALPACA", code)
+            if quote and quote["price"] is not None:
+                at = quote["at"].astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                result[code] = {"latestTrade": {"p": real(quote["price"]), "t": at},
+                                "latestQuote": {"ap": real(quote["price"]), "bp": 0}}
+        self.reply(result)
+
     def yahoo(self, symbol, query):
         code = symbol.split(".")[0]
         start = datetime.fromtimestamp(int(query.get("period1", "0")), TAIPEI)
@@ -545,11 +657,14 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "faults":
             state.faults = [check_fault(row) for row in json.loads(body)]
             self.reply(state.faults)
+        elif action == "quotes" and self.command != "GET":
+            state.quotes = quote_table(json.loads(body))
+            self.reply({"count": len(state.quotes)})
         elif action == "subscriber" and self.command != "GET":
             state.subscriber = bool(json.loads(body)["enabled"])
             self.reply({"enabled": state.subscriber})
         elif action == "reset" and self.command != "GET":
-            state.faults, state.messages, state.requests, state.subscriber = None, [], [], True
+            state.faults, state.quotes, state.messages, state.requests, state.subscriber = None, None, [], [], True
             self.reply({"ok": True})
         else:
             self.reply({"error": "unknown control action"}, 404)
