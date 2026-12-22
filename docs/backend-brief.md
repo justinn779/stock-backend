@@ -90,7 +90,7 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
   - 產出 `dist/<Id>/app.jar` 和 `build-info.json`，裡面有兩邊的 commit 和 SHA-256。
   - 打包前確認 `../stock` 停在 PM 指定的前端 commit。不要切換別人的分支。
 - QA 環境：`scripts/qa-env.ps1 -Action up -Id <Id> -Sha256 <SHA>`，網址 `http://localhost:18080`。加 `-Fixtures <資料夾> -Now <時間>` 就是固定資料模式。用完要 `-Action down`。
-- 部署檔：QA 通過後，用 `package.ps1 -Stage release` 把**同一個 jar** 做成部署檔。正式部署由 Josh 手動進行。
+- 部署：不再打包部署檔，Render 從 main 建置。`package.ps1` 只用 `-Stage jar` 產生測試用的 jar。正式部署由 Josh 進行。
 - PowerShell 腳本在本機用 `powershell.exe` 執行（沒有 `pwsh`）。含中文的 `.ps1` 要存成 UTF-8 with BOM。
 
 ## 6. 已知陷阱
