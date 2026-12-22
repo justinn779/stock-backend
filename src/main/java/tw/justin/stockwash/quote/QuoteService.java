@@ -175,6 +175,22 @@ public class QuoteService {
                 : start(market, codes, REFRESH_INTERVAL, false);
     }
 
+    /**
+     * 新增自選股或啟用規則時，立刻在背景抓那一檔一次，不必等下一輪（最多約 90 秒）。
+     * 和一般抓取共用同一個執行緒、逾時與來源規則，不影響 60 秒的間隔。
+     */
+    public void refreshNew(String market, String code) {
+        ensureLoaded();
+        String upper = market.toUpperCase();
+        worker.execute(() -> {
+            try {
+                refresh(upper, List.of(code.trim().toUpperCase()));
+            } catch (RuntimeException e) {
+                log.error("抓取 {} {} 的報價失敗", upper, code, e);
+            }
+        });
+    }
+
     /** 網頁的「更新」按鈕：等抓取完成才返回。正在抓就等那一輪，10 秒內抓過就不再抓。 */
     public void refreshNow() {
         ensureLoaded();

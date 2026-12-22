@@ -1,5 +1,7 @@
 package tw.justin.stockwash.api;
 
+import tw.justin.stockwash.quote.QuoteService;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -26,9 +28,11 @@ public class SymbolController {
     private static final Set<String> VALID_MARKETS = Set.of("TW", "US");
 
     private final TrackedSymbolRepository repository;
+    private final QuoteService quotes;
 
-    public SymbolController(TrackedSymbolRepository repository) {
+    public SymbolController(TrackedSymbolRepository repository, QuoteService quotes) {
         this.repository = repository;
+        this.quotes = quotes;
     }
 
     @GetMapping
@@ -55,6 +59,7 @@ public class SymbolController {
         TrackedSymbol saved = repository
                 .save(new TrackedSymbol(code, market, blankToNull(request.nameZh()), blankToNull(request.nameEn()),
                         Instant.now()));
+        quotes.refreshNew(market, code); // 背景抓，不等它
         return ResponseEntity.ok(TrackedSymbolDto.from(saved));
     }
 

@@ -18,6 +18,7 @@ import tw.justin.stockwash.persistence.SmartOrderRule;
 import tw.justin.stockwash.persistence.SmartOrderRuleRepository;
 import tw.justin.stockwash.persistence.SmartOrderTriggerLogRepository;
 import tw.justin.stockwash.persistence.TelegramSubscriptionRepository;
+import tw.justin.stockwash.quote.QuoteService;
 
 /**
  * 智慧單規則 CRUD、觸發歷史查詢、指標目錄、Telegram 綁定狀態查詢。
@@ -36,12 +37,14 @@ public class SmartOrderController {
     private final TelegramNotifierService telegramNotifierService;
     private final SmartOrderSchedulerService scheduler;
     private final RuleCheckStore checks;
+    private final QuoteService quotes;
 
     public SmartOrderController(SmartOrderRuleRepository smartOrderRuleRepository,
             SmartOrderTriggerLogRepository smartOrderTriggerLogRepository,
             TelegramSubscriptionRepository telegramSubscriptionRepository,
             TelegramNotifierService telegramNotifierService, SmartOrderSchedulerService scheduler,
-            RuleCheckStore checks) {
+            RuleCheckStore checks, QuoteService quotes) {
+        this.quotes = quotes;
         this.scheduler = scheduler;
         this.checks = checks;
         this.smartOrderRuleRepository = smartOrderRuleRepository;
@@ -88,7 +91,15 @@ public class SmartOrderController {
                 SmartOrderConditionCodec.encode(request.intradayConditions()),
                 request.conditionLogic().trim().toUpperCase(),
                 request.maxNotificationsPerDay() == null ? 1 : request.maxNotificationsPerDay(), Instant.now());
-        return ResponseEntity.ok(dto(smartOrderRuleRepository.save(rule)));
+        return ResponseEntity.ok(dto(fetchQuote(smartOrderRuleRepository.save(rule))));
+    }
+
+    /** 啟用中的個股規則：立刻在背景抓那一檔的報價，不等它。 */
+    private SmartOrderRule fetchQuote(SmartOrderRule rule) {
+        if (rule.isActive() && "STOCK".equalsIgnoreCase(rule.getScope()) && rule.getCode() != null) {
+            quotes.refreshNew(rule.getMarket(), rule.getCode());
+        }
+        return rule;
     }
 
     @PutMapping("/rules/{id}")
@@ -113,7 +124,7 @@ public class SmartOrderController {
             // 條件可能改了：下一次喚醒或收盤場次用最新的收盤資料重新判斷
             rule.setEodJudgedDate(null);
             rule.setUpdatedAt(Instant.now());
-            return ResponseEntity.ok(dto(smartOrderRuleRepository.save(rule)));
+            return ResponseEntity.ok(dto(fetchQuote(smartOrderRuleRepository.save(rule))));
         }).orElse(ResponseEntity.notFound().build());
     }
 

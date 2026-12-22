@@ -507,4 +507,33 @@ class AlertFlowTest {
         assertThat(smartOrders.runEod("TW")).isEqualTo(1);
         assertThat(messages(1).get(0)).contains("改過");
     }
+
+    /** PM 追加：新增自選股、啟用規則時立刻在背景抓那一檔，不必等下一輪；上一輪才剛抓過也一樣。 */
+    @Test
+    void newSymbolsAndRulesAreFetchedRightAway() throws Exception {
+        quotes.refreshIfDue("TW");
+        ReflectionTestUtils.invokeMethod(quotes, "awaitIdle");
+        clearInvocations(fugle);
+        reply(QuoteOrigin.FUGLE, "2317", "230", taipei("2026-12-21T09:59:50"), "228", MONDAY);
+        reply(QuoteOrigin.FUGLE, "2454", "1500", taipei("2026-12-21T09:59:50"), "1480", MONDAY);
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/symbols")
+                .contentType("application/json").content("{\"code\":\"2317\",\"market\":\"TW\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/smart-order/rules")
+                .contentType("application/json").content("""
+                        {"name":"新規則","scope":"STOCK","market":"TW","code":"2454","active":true,
+                        "eodConditions":[],"intradayConditions":[],"conditionLogic":"AND","maxNotificationsPerDay":1}"""))
+                .andExpect(status().isOk());
+        Thread.sleep(200);
+        ReflectionTestUtils.invokeMethod(quotes, "awaitIdle");
+        java.util.concurrent.ExecutorService worker = (java.util.concurrent.ExecutorService) ReflectionTestUtils
+                .getField(quotes, "worker");
+        worker.submit(() -> { }).get(10, TimeUnit.SECONDS);
+
+        verify(fugle).fetch(org.mockito.ArgumentMatchers.eq(List.of("2317")), any());
+        verify(fugle).fetch(org.mockito.ArgumentMatchers.eq(List.of("2454")), any());
+        assertThat(quotes.view("TW", "2317").price()).isEqualByComparingTo("230");
+        assertThat(quotes.view("TW", "2454").price()).isEqualByComparingTo("1500");
+    }
 }
