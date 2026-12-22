@@ -233,6 +233,28 @@ class QuoteFeedTest {
         assertThat(alpaca("{\"AAPL\":{\"latestQuote\":{\"ap\":321.54,\"bp\":0}}}")).isEmpty();
     }
 
+    /** 只採用紐約時間 09:30～16:00 的成交；12 月是冬令（UTC-5），7 月是夏令（UTC-4）。 */
+    @Test
+    void alpacaUsesRegularSessionTradesOnly() {
+        Map<String, Boolean> cases = new java.util.LinkedHashMap<>();
+        cases.put("2026-12-18T14:29:59Z", false); // 冬令 09:29:59，盤前
+        cases.put("2026-12-18T14:30:00Z", true); // 冬令 09:30
+        cases.put("2026-12-18T21:00:00.500Z", true); // 冬令 16:00:00.5，收盤那一秒
+        cases.put("2026-12-18T21:51:19Z", false); // 冬令 16:51，盤後（12-22 實際看到的 NVDA）
+        cases.put("2026-07-17T13:29:00Z", false); // 夏令 09:29，盤前
+        cases.put("2026-07-17T13:30:00Z", true); // 夏令 09:30
+        cases.put("2026-07-17T20:00:00Z", true); // 夏令 16:00
+        cases.put("2026-07-17T20:05:00Z", false); // 夏令 16:05，盤後
+        cases.put("2026-12-19T15:00:00Z", false); // 週六
+        cases.forEach((time, regular) -> {
+            requests.clear();
+            SourceQuote quote = alpaca("{\"AAPL\":{\"latestTrade\":{\"p\":337.7,\"t\":\"" + time + "\"}}}")
+                    .get("AAPL");
+            assertThat(quote.hasTrade()).as(time).isEqualTo(regular);
+            assertThat(quote.tradeTime()).as(time).isEqualTo(regular ? Instant.parse(time) : null);
+        });
+    }
+
     @Test
     void wholeSourceFailureIsReported() {
         status = 500;
