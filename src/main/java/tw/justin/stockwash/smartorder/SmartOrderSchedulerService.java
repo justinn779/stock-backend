@@ -78,7 +78,7 @@ public class SmartOrderSchedulerService {
         thread.setDaemon(true);
         return thread;
     });
-    /** 已經排了一次盤中檢查還沒開始，就不再排。 */
+    /** 已經排了一次盤中檢查，還沒做完就不再排。 */
     private final AtomicBoolean intradayQueued = new AtomicBoolean();
     private final AtomicBoolean catchUpQueued = new AtomicBoolean();
     private volatile Long lastIntradayAt;
@@ -167,16 +167,26 @@ public class SmartOrderSchedulerService {
         return last == null || elapsedNanos.getAsLong() - last >= WAKE_CHECK_AFTER.toNanos();
     }
 
+    /**
+     * 排一次盤中檢查。旗標要等檢查做完才清掉：如果一開始就清，到 {@code runIntraday} 記下檢查時間之前，
+     * 同時進來的喚醒會再排一次，同一條規則就多送一則通知（2026-12-23 修正）。
+     */
     private void queueIntraday() {
         if (intradayQueued.compareAndSet(false, true)) {
-            worker.execute(() -> {
-                intradayQueued.set(false);
-                try {
-                    runIntraday();
-                } catch (RuntimeException e) {
-                    log.error("條件通知盤中檢查失敗", e);
-                }
-            });
+            try {
+                worker.execute(() -> {
+                    try {
+                        runIntraday();
+                    } catch (RuntimeException e) {
+                        log.error("條件通知盤中檢查失敗", e);
+                    } finally {
+                        intradayQueued.set(false);
+                    }
+                });
+            } catch (RuntimeException e) {
+                intradayQueued.set(false); // 執行緒已關閉，沒有排進去
+                throw e;
+            }
         }
     }
 

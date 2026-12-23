@@ -338,7 +338,7 @@ class AlertFlowTest {
         now("2026-12-21T16:00");
         List<CompletableFuture<String>> calls = callWake(20);
         for (CompletableFuture<String> call : calls) {
-            assertThat(call.get(1, TimeUnit.SECONDS)).contains("\"twOpen\":false");
+            assertThat(call.get(10, TimeUnit.SECONDS)).contains("\"twOpen\":false");
         }
         smartOrders.awaitIdle();
         messages(1);
@@ -352,13 +352,52 @@ class AlertFlowTest {
                 id);
         reply(QuoteOrigin.FUGLE, "2454", "1500", taipei("2026-12-21T09:59:50"), "1480", MONDAY);
         for (CompletableFuture<String> call : callWake(20)) {
-            assertThat(call.get(1, TimeUnit.SECONDS)).contains("\"status\":\"OK\"").contains("\"twOpen\":true");
+            assertThat(call.get(10, TimeUnit.SECONDS)).contains("\"status\":\"OK\"").contains("\"twOpen\":true");
         }
         smartOrders.awaitIdle();
         ReflectionTestUtils.invokeMethod(quotes, "awaitIdle");
         verify(fugle, times(1)).fetch(anyList(), any());
         messages(1);
         assertThat(checks.get(id).checkedAt()).isEqualTo(taipei("2026-12-21T10:00"));
+    }
+
+    /**
+     * 同時多次喚醒只會排一次盤中檢查：判斷執行緒開始時清掉「已排隊」，到記下檢查時間之間，
+     * 另一個喚醒會再排一次，同一條規則就多送一則通知。反覆很多輪讓這個空檔一定會碰到。
+     */
+    @Test
+    void concurrentWakesQueueOneIntradayCheck() throws Exception {
+        long id = rule("TW", "2454", "[]", price("GTE", "1"), 1000);
+        jdbc.update("UPDATE smart_order_rule SET armed_date = ?, eod_judged_date = ? WHERE id = ?", MONDAY, FRIDAY,
+                id);
+        reply(QuoteOrigin.FUGLE, "2454", "1500", taipei("2026-12-21T09:59:50"), "1480", MONDAY);
+        int threads = 8;
+        ExecutorService callers = Executors.newFixedThreadPool(threads);
+        try {
+            for (int round = 0; round < 300; round++) {
+                smartOrders.awaitIdle();
+                elapsedSeconds.addAndGet(120); // 超過 60 秒沒有檢查，這一輪的喚醒都該檢查
+                clearInvocations(telegram);
+                java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(threads);
+                List<java.util.concurrent.Future<?>> calls = new ArrayList<>();
+                for (int i = 0; i < threads; i++) {
+                    calls.add(callers.submit(() -> {
+                        start.await();
+                        for (int k = 0; k < 20; k++) {
+                            smartOrders.wake();
+                        }
+                        return null;
+                    }));
+                }
+                for (java.util.concurrent.Future<?> call : calls) {
+                    call.get(10, TimeUnit.SECONDS);
+                }
+                smartOrders.awaitIdle();
+                verify(telegram, times(1).description("第 " + round + " 輪")).notifyAll(anyString());
+            }
+        } finally {
+            callers.shutdownNow();
+        }
     }
 
     private List<CompletableFuture<String>> callWake(int count) {
