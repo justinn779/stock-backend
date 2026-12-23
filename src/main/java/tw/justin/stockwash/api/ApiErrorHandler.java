@@ -8,13 +8,14 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tw.justin.stockwash.mystrategy.InvalidParameterException;
 import tw.justin.stockwash.mystrategy.MyStrategyController;
+import tw.justin.stockwash.mystrategy.MyStrategyOverviewController;
 import tw.justin.stockwash.mystrategy.RetryLaterException;
 import tw.justin.stockwash.screener.ScreenerController;
 import tw.justin.stockwash.strategy.StrategyController;
 
 /** 篩選與策略 API 統一的錯誤格式。其他端點維持原本的行為。 */
 @RestControllerAdvice(assignableTypes = { ScreenerController.class, StrategyController.class,
-        MyStrategyController.class })
+        MyStrategyController.class, MyStrategyOverviewController.class })
 public class ApiErrorHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);

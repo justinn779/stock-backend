@@ -22,6 +22,7 @@
 | 交易時段、休市日、喚醒 | `schedule`：`MarketHoursService`、`MarketCalendar`、`KeepAliveService`、`DailyIngestionScheduler`；`api/HealthController` |
 | 長時間工作的互斥 | `job`：`ExclusiveJob`、`JobLockStore`（資料庫鎖加心跳；1 篩選、2 調整、3 試算資料） |
 | 我的策略（007-1，進行中） | `mystrategy`：資料 `StrategyDataService`（每日選股發布後補事件、報酬指數、快照 `SnapshotBuilder`）；試算 `TrialInput`→`TrialEngine`→`TrialSummary`；API `TrialService`（單執行緒排隊、記憶體結果、次數限制、每日選股開始時 `yieldToScreener`）、`TrialData`（壓縮快照放記憶體＋暫存檔，閒置 10 分鐘釋放）；條件清單 `TrialOptions`（`GET /options`，007-2，範圍要和 `TrialInput` 的檢查一致）；來源在 `market/EventReportClient` |
+| 我的策略總覽（007-3） | `mystrategy`：`MyStrategyOverviewController`；今天的選股 `PicksService`（最新一天快照留記憶體，選股呼叫 `TrialEngine.selectOn`，和試算同一段）；範本 `TemplateInput`（匯入檢查）、`TemplateStore`、`TemplateService`（匯入後與每 15 分鐘檢查資料日，先算好 4 種金額的結果與同期大盤）；匯入腳本 `scripts/import-templates.ps1` |
 
 API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
 
@@ -135,5 +136,6 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
 - **PostgreSQL 驗證**：`PostgresV20Test` 平常略過；設定 `STOCKWASH_PG_TEST_URL`（空的 PostgreSQL，帳密 stockwash）才執行，檢查 V1～V20 與讀快照用二進位格式（pgjdbc 預設前 4 次用文字，`SnapshotStore` 已強制二進位，log 會印傳輸格式）。
 - **007 試算設定**（QA 可縮小）：`STOCKWASH_LAB_TRIAL_DAYS`（250，快照數 = 這個 + 1）、`STOCKWASH_LAB_COST_PCT`（0.585）、`STOCKWASH_LAB_LIMIT_PER_MINUTE`（10）、`STOCKWASH_LAB_LIMIT_PER_HOUR`（60）、`STOCKWASH_LAB_LIMIT_GLOBAL_PER_HOUR`（200）。次數限制的 IP 取 `X-Forwarded-For` 最右邊的值。
 - **007 事件來源**：查無資料時證交所回「沒有符合條件的資料」、櫃買回空 `data`，其他都算失敗。欄位依標題找（見 `EventTableReader`）。會觸發每日選股的測試要設 `stockwash.my-strategy.data-sync-enabled=false`，否則會連到真的證交所。
+- **007-3 範本**：V21 三張表（`my_strategy_template`、`_result`、`_state`）。結果存 `TrialResult` 的 JSON 文字，用 Spring 的 Jackson 3 `JsonMapper` 寫讀（Jackson 2 沒有 `java.time`）。匯入沒變的範本保留舊結果；每日選股、每週調整、快照更新執行中不算。沒開排程時（QA），`GET /templates` 每 15 分鐘順便觸發一次檢查。
 - 美股盤中按「更新」，會把當天還沒收盤的日線存進資料庫。報價邏輯會把收盤前存的日線排除，但其他地方讀日線時要注意。
 - 舊的 `/api/*/run` 端點用 GET 觸發抓取，是歷史包袱（見 `api.md` 末段），不要再新增這種寫法。
