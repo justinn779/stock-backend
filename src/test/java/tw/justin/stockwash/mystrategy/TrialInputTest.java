@@ -82,7 +82,44 @@ class TrialInputTest {
     void outOfRangeExplainsWhichField(String from, String to, String field) {
         InvalidParameterException e = invalid(v1().replace(from, to));
         assertThat(e.field()).isEqualTo(field);
-        assertThat(e.getMessage()).isNotBlank();
+        assertNoFieldCode(e.getMessage());
+    }
+
+    /** 訊息會直接顯示給使用者：不能有欄位代號（小寫英文字），只允許 RSI、MACD、KB、JSON 這類大寫縮寫。 */
+    static void assertNoFieldCode(String message) {
+        assertThat(message).isNotBlank().doesNotContainPattern("[a-z]").doesNotContain("[").doesNotContain("_");
+    }
+
+    @Test
+    void messagesUseChineseNamesAndUnits() {
+        assertThat(invalid(v1().replace("\"maxHoldingDays\":1", "\"maxHoldingDays\":61")).getMessage())
+                .isEqualTo("「最長持有天數」要在 1～60 個交易日之間，目前是 61 個交易日");
+        assertThat(invalid(v1().replace("\"principal\":100000000", "\"principal\":9999")).getMessage())
+                .isEqualTo("「投入金額」要在 1 萬元～1 億元之間，目前是 9,999 元");
+        assertThat(invalid(v1().replace("\"direction\":\"BOTH\"", "\"direction\":\"UP\"")).getMessage())
+                .isEqualTo("「方向」只能選兩者都做、偏多、偏空");
+        String fixed = "{\"mode\":\"FIXED\",\"amountPerStock\":%s,\"maxPositions\":3}";
+        assertThat(invalid(body("100000", SCORE, "LONG", NO_CONDITIONS, EXIT, fixed.formatted("999"), TAIL))
+                .getMessage()).isEqualTo("「每檔金額」至少 1,000 元，目前是 999 元");
+        assertThat(invalid(body("100000", SCORE, "LONG", NO_CONDITIONS, EXIT, fixed.formatted("100001"), TAIL))
+                .getMessage()).isEqualTo("每檔金額不能超過投入金額 10 萬元");
+        String badItem = "{\"logic\":\"AND\",\"items\":[{\"indicatorKey\":\"RSI14\",\"operator\":\"GT\",\"value\":\"x\"}]}";
+        InvalidParameterException e = invalid(body("100000", SCORE, "LONG", badItem, EXIT, EQUAL, TAIL));
+        assertThat(e.field()).isEqualTo("strategy.conditions.items[0].value");
+        assertThat(e.getMessage()).isEqualTo("「第 1 個條件的數值」必須是數字");
+    }
+
+    @Test
+    void structuralErrorsHaveNoFieldCodes() {
+        for (String json : new String[] { v1().replace(",\"picksPerDirection\":5", ""),
+                v1().replace("\"skipLimitLocked\":false", "\"skipLimitLocked\":false,\"x\":1"),
+                v1().replace("\"score\":{", "\"score\":1,\"y\":{"), "[]", "{oops", "",
+                v1().replace("\"items\":[]", "\"items\":{}"),
+                v1().replace("\"amountPerStock\":null", "\"amountPerStock\":5000"),
+                v1().replace("\"logic\":\"AND\"", "\"logic\":1"),
+                v1().replace("\"maxPositions\":10", "\"maxPositions\":\"ten\"") }) {
+            assertNoFieldCode(invalid(json).getMessage());
+        }
     }
 
     @Test

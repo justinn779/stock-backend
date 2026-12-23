@@ -162,10 +162,10 @@ public class TrialService {
 
     public TradePage trades(String id, int page, int size) {
         if (page < 0) {
-            throw new InvalidParameterException("page", "page 不能小於 0");
+            throw new InvalidParameterException("page", "頁碼不能小於 0");
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw new InvalidParameterException("size", "size 必須在 1～" + MAX_PAGE_SIZE + " 之間");
+            throw new InvalidParameterException("size", "每頁筆數要在 1～" + MAX_PAGE_SIZE + " 筆之間");
         }
         List<TradeRecord> all;
         synchronized (this) {

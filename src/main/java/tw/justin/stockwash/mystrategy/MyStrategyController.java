@@ -106,7 +106,7 @@ public class MyStrategyController {
         try {
             return Integer.parseInt(text.trim());
         } catch (NumberFormatException e) {
-            throw new InvalidParameterException(field, field + " 必須是整數");
+            throw new InvalidParameterException(field, "「" + FieldLabels.name(field) + "」必須是整數");
         }
     }
 

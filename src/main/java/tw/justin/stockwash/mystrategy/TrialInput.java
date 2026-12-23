@@ -96,7 +96,7 @@ public final class TrialInput {
                 p + "conditions."));
         JsonNode items = conditions.get("items");
         if (items == null || !items.isArray()) {
-            throw new InvalidParameterException(p + "conditions.items", "條件必須是清單，沒有條件時用空清單 []");
+            throw new InvalidParameterException(p + "conditions.items", "條件清單的格式不正確，請更新網頁後再試");
         }
         if (items.size() > MAX_CONDITIONS) {
             throw new InvalidParameterException(p + "conditions.items", "條件最多 5 個，請刪掉 " + (items.size() - 5) + " 個");
@@ -141,10 +141,10 @@ public final class TrialInput {
             amount = integer(allocation, "amountPerStock", 1_000, Long.MAX_VALUE, p + "allocation.");
             if (principal > 0 && amount > principal) {
                 throw new InvalidParameterException(p + "allocation.amountPerStock", "每檔金額不能超過投入金額 "
-                        + principal + " 元");
+                        + FieldLabels.amount("principal", BigDecimal.valueOf(principal)));
             }
         } else if (!amountNode.isNull()) {
-            throw new InvalidParameterException(p + "allocation.amountPerStock", "只有「自己設定每檔金額」需要填金額，其他方式請用 null");
+            throw new InvalidParameterException(p + "allocation.amountPerStock", "只有「自己設定每檔金額」需要填每檔金額，其他分配方式請清空");
         }
         int maxPositions = (int) integer(allocation, "maxPositions", 1, 20, p + "allocation.");
         int picks = (int) integer(s, "picksPerDirection", 1, 10, p);
@@ -199,7 +199,8 @@ public final class TrialInput {
 
     private static JsonNode object(JsonNode node, String field) {
         if (node == null || !node.isObject()) {
-            throw new InvalidParameterException(field, (field == null ? "要求內容" : field) + " 必須是物件");
+            throw new InvalidParameterException(field, (field == null ? "要求內容" : "「" + FieldLabels.name(field) + "」")
+                    + "的格式不正確，請更新網頁後再試");
         }
         return node;
     }
@@ -208,12 +209,12 @@ public final class TrialInput {
         for (Iterator<String> it = node.fieldNames(); it.hasNext();) {
             String name = it.next();
             if (!allowed.contains(name)) {
-                throw new InvalidParameterException(p + name, "不認得的欄位 " + p + name + "，請刪除");
+                throw new InvalidParameterException(p + name, "有不認得的設定，請更新網頁後再試");
             }
         }
         for (String name : allowed) {
             if (!node.has(name)) {
-                throw new InvalidParameterException(p + name, "缺少欄位 " + p + name + "，沒有值請用 null");
+                throw new InvalidParameterException(p + name, "缺少「" + FieldLabels.name(p + name) + "」，請更新網頁後再試");
             }
         }
     }
@@ -221,7 +222,7 @@ public final class TrialInput {
     private static JsonNode required(JsonNode node, String name, String p) {
         JsonNode v = node.get(name);
         if (v == null) {
-            throw new InvalidParameterException(p + name, "缺少欄位 " + p + name);
+            throw new InvalidParameterException(p + name, "缺少「" + FieldLabels.name(p + name) + "」，請更新網頁後再試");
         }
         return v;
     }
@@ -229,12 +230,18 @@ public final class TrialInput {
     private static long integer(JsonNode node, String name, long min, long max, String p) {
         JsonNode v = required(node, name, p);
         if (!v.isIntegralNumber() && !(v.isNumber() && v.decimalValue().stripTrailingZeros().scale() <= 0)) {
-            throw new InvalidParameterException(p + name, p + name + " 必須是整數");
+            throw new InvalidParameterException(p + name, "「" + FieldLabels.name(p + name) + "」必須是整數");
         }
         BigDecimal d = v.decimalValue();
         if (d.compareTo(BigDecimal.valueOf(min)) < 0 || d.compareTo(BigDecimal.valueOf(max)) > 0) {
-            throw new InvalidParameterException(p + name, p + name + " 要在 " + min + "～"
-                    + (max == Long.MAX_VALUE ? "" : max) + " 之間，目前是 " + d.toPlainString());
+            String f = p + name;
+            String unit = FieldLabels.isMoney(f) ? "" : FieldLabels.unit(f);
+            String lo = FieldLabels.amount(f, BigDecimal.valueOf(min));
+            String range = max == Long.MAX_VALUE ? "至少 " + lo + (unit.isEmpty() ? "" : " " + unit)
+                    : "要在 " + lo + "～" + FieldLabels.amount(f, BigDecimal.valueOf(max))
+                            + (FieldLabels.isMoney(f) ? "之間" : unit.isEmpty() ? " 之間" : " " + unit + "之間");
+            throw new InvalidParameterException(f, "「" + FieldLabels.name(f) + "」" + range + "，目前是 "
+                    + FieldLabels.amount(f, d) + (unit.isEmpty() ? "" : " " + unit));
         }
         return d.longValueExact();
     }
@@ -242,7 +249,7 @@ public final class TrialInput {
     private static BigDecimal number(JsonNode node, String name, String p) {
         JsonNode v = required(node, name, p);
         if (!v.isNumber()) {
-            throw new InvalidParameterException(p + name, p + name + " 必須是數字");
+            throw new InvalidParameterException(p + name, "「" + FieldLabels.name(p + name) + "」必須是數字");
         }
         return v.decimalValue();
     }
@@ -260,7 +267,7 @@ public final class TrialInput {
     private static String text(JsonNode node, String name, String p) {
         JsonNode v = required(node, name, p);
         if (!v.isTextual()) {
-            throw new InvalidParameterException(p + name, p + name + " 必須是文字");
+            throw new InvalidParameterException(p + name, "「" + FieldLabels.name(p + name) + "」的格式不正確，請重新選擇");
         }
         return v.asText();
     }
@@ -268,8 +275,8 @@ public final class TrialInput {
     private static String option(JsonNode node, String name, Set<String> options, String p) {
         String v = text(node, name, p);
         if (!options.contains(v)) {
-            throw new InvalidParameterException(p + name, p + name + " 只能是 " + String.join("、",
-                    options.stream().sorted().toList()));
+            throw new InvalidParameterException(p + name, "「" + FieldLabels.name(p + name) + "」只能選"
+                    + String.join("、", options.stream().sorted().map(FieldLabels::option).toList()));
         }
         return v;
     }
@@ -277,7 +284,7 @@ public final class TrialInput {
     private static boolean bool(JsonNode node, String name, String p) {
         JsonNode v = required(node, name, p);
         if (!v.isBoolean()) {
-            throw new InvalidParameterException(p + name, p + name + " 必須是 true 或 false");
+            throw new InvalidParameterException(p + name, "「" + FieldLabels.name(p + name) + "」只能選開或關");
         }
         return v.booleanValue();
     }
