@@ -1,6 +1,6 @@
 # 後端專案簡介
 
-每份需求開新對話時先讀這份，它取代 `stock/HANDOFF.md` 的後端部分。內容以 2026-12-22 的 `req/006-alert-reliability` 為準。
+每份需求開新對話時先讀這份，它取代 `stock/HANDOFF.md` 的後端部分。內容以 2026-12-22 的 `req/005-ui-cleanup` 為準。
 程式改了就順手更新這份，尤其是「已知陷阱」。
 
 ## 1. 架構
@@ -117,6 +117,11 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
   - 台股的基準價優先用 MIS 的 `y`（交易所基準價，除權息日正確）。
   - 狀態有 `OK`、`STALE`（5 分鐘）、`MISMATCH`（2%）、`CLOSED`、`NO_DATA`。報價狀態在讀取時才計算。
   - 新增自選股或規則時，立刻在背景抓那一檔。
+- **使用者看得到的名稱（005 改名）**：
+  - 網頁與 Telegram 一律用新名稱：每日清單（不是今日訊號）、評分、目標幅度、回測成功率、入選最低分數（不是進榜門檻）、本檔評分（`IndicatorKey` 的 label）、條件通知（不是智慧單）、盤後條件／盤中條件。log、註解、類別與 API 路徑（`smart-order`）照舊。
+  - `IndicatorKey` 的列舉名稱存在規則的 JSON 裡，只能改 label，不能改名稱。
+  - 舊資料裡的「進榜門檻」不改寫，由 `StrategyTexts.renameLegacy` 在 `StrategyStore`、`TuningRunStore` 讀出時替換。新增讀取 `change_summary`、`candidate_change` 的地方也要經過它。
+  - 每日清單推播第二行固定是 `ScreenerNotifier.LOSS_WARNING`（「過去一年回測為虧損，僅供觀察」）。超過 4096 字時只縮短理由，標的、成績警示、系統警告、警語都不省略。
 - **006 條件通知**：
   - 規則依市場分開判斷，`armedDate` 是該市場的當地日期。
   - 盤中檢查用到報價的條件時，報價不是 `OK` 就整條不判斷，原因記在最後一次檢查。只有「報價已過期」「報價來源不一致」會寫觸發紀錄，每條規則每種原因每天一筆。
@@ -126,6 +131,7 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
   - 某一年沒有資料時，平日都當交易日。
   - 美股提早收盤（13:00）的日子仍當作 16:00 收盤。
 - **證交所 OpenAPI 的回應沒有標示字元集**，要用位元組讀取、再以 UTF-8 解析。
+- **PostgreSQL 驗證**：`PostgresV20Test` 平常略過；設定 `STOCKWASH_PG_TEST_URL`（空的 PostgreSQL，帳密 stockwash）才執行，檢查 V1～V20 與讀快照用二進位格式（pgjdbc 預設前 4 次用文字，`SnapshotStore` 已強制二進位，log 會印傳輸格式）。
 - **007 試算設定**（QA 可縮小）：`STOCKWASH_LAB_TRIAL_DAYS`（250，快照數 = 這個 + 1）、`STOCKWASH_LAB_COST_PCT`（0.585）、`STOCKWASH_LAB_LIMIT_PER_MINUTE`（10）、`STOCKWASH_LAB_LIMIT_PER_HOUR`（60）、`STOCKWASH_LAB_LIMIT_GLOBAL_PER_HOUR`（200）。次數限制的 IP 取 `X-Forwarded-For` 最右邊的值。
 - **007 事件來源**：查無資料時證交所回「沒有符合條件的資料」、櫃買回空 `data`，其他都算失敗。欄位依標題找（見 `EventTableReader`）。會觸發每日選股的測試要設 `stockwash.my-strategy.data-sync-enabled=false`，否則會連到真的證交所。
 - 美股盤中按「更新」，會把當天還沒收盤的日線存進資料庫。報價邏輯會把收盤前存的日線排除，但其他地方讀日線時要注意。

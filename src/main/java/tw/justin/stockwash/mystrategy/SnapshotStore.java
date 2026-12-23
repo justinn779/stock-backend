@@ -76,11 +76,15 @@ public class SnapshotStore {
             ps.setObject(3, to);
             return ps;
         }, rs -> {
+            if (payloads.isEmpty()) {
+                lastTransferFormat = transferFormat(rs);
+            }
             byte[] payload = rs.getBytes(1);
             bytes[0] += payload.length;
             payloads.add(payload);
         });
-        log.info("讀取快照 {}～{}：{} 天、{} 位元組", from, to, payloads.size(), bytes[0]);
+        log.info("讀取快照 {}～{}：{} 天、{} 位元組，傳輸格式 {}", from, to, payloads.size(), bytes[0],
+                lastTransferFormat);
         return payloads;
     }
 
@@ -88,6 +92,27 @@ public class SnapshotStore {
      * PostgreSQL 驅動程式預設要同一個查詢執行 5 次後才用二進位格式，之前 BYTEA 用文字（十六進位）傳，量是兩倍。
      * 門檻設成 -1 讓這個查詢一開始就用二進位。H2 沒有這個設定，略過。
      */
+    /** 最近一次 {@link #loadPayloads} 的 BYTEA 傳輸格式：binary、text，不是 PostgreSQL 時是 n/a。給紀錄與測試用。 */
+    private volatile String lastTransferFormat = "n/a";
+
+    String lastTransferFormat() {
+        return lastTransferFormat;
+    }
+
+    private static String transferFormat(java.sql.ResultSet rs) {
+        try {
+            Class<?> pg = Class.forName("org.postgresql.jdbc.PgResultSet");
+            if (!rs.isWrapperFor(pg)) {
+                return "n/a";
+            }
+            java.lang.reflect.Method isBinary = pg.getDeclaredMethod("isBinary", int.class);
+            isBinary.setAccessible(true);
+            return (boolean) isBinary.invoke(rs.unwrap(pg), 1) ? "binary" : "text";
+        } catch (ReflectiveOperationException | java.sql.SQLException | RuntimeException e) {
+            return "unknown";
+        }
+    }
+
     private static void forceBinary(java.sql.PreparedStatement ps) {
         try {
             Class<?> pg = Class.forName("org.postgresql.PGStatement");
