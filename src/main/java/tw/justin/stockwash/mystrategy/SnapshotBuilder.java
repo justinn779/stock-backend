@@ -56,16 +56,20 @@ public class SnapshotBuilder {
     private final JdbcTemplate jdbc;
     private final MarketDataStore marketData;
     private final SnapshotStore store;
+    /** 正式環境是 {@link #SNAPSHOT_DAYS}；QA 縮小試算天數時跟著縮小（試算天數 + 1）。 */
+    private final int snapshotDays;
 
-    public SnapshotBuilder(JdbcTemplate jdbc, MarketDataStore marketData, SnapshotStore store) {
+    public SnapshotBuilder(JdbcTemplate jdbc, MarketDataStore marketData, SnapshotStore store,
+            MyStrategyProperties properties) {
         this.jdbc = jdbc;
         this.marketData = marketData;
         this.store = store;
+        this.snapshotDays = properties.trialDays() + 1;
     }
 
     /** 由舊到新，最後一天是資料日。 */
     public List<LocalDate> targetDays(LocalDate dataDate) {
-        List<LocalDate> days = new ArrayList<>(marketData.tradingDays(dataDate, SNAPSHOT_DAYS));
+        List<LocalDate> days = new ArrayList<>(marketData.tradingDays(dataDate, snapshotDays));
         Collections.reverse(days);
         return days;
     }
@@ -87,7 +91,7 @@ public class SnapshotBuilder {
         List<LocalDate> missing = missingDays(dataDate);
         List<LocalDate> todo = missing.subList(Math.max(0, missing.size() - maxDays), missing.size());
         List<LocalDate> calendar = new ArrayList<>(marketData.tradingDays(dataDate,
-                SNAPSHOT_DAYS + HISTORY_TRADING_DAYS));
+                snapshotDays + HISTORY_TRADING_DAYS));
         Collections.reverse(calendar);
         int built = 0;
         for (int from = 0; from < todo.size(); from += CHUNK_DAYS) {

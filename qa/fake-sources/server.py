@@ -25,7 +25,7 @@ FAULT_MODES = {"error", "pending", "timeout", "partial", "wrong_date"}
 SOURCES = {
     "TWSE_PRICE", "TPEX_PRICE", "TWSE_INSTITUTIONAL", "TPEX_INSTITUTIONAL", "TWSE_MARGIN", "TPEX_MARGIN",
     "TWSE_VALUATION", "TPEX_VALUATION", "TWSE_REVENUE", "TPEX_REVENUE", "MACRO", "YAHOO_MINUTE", "TELEGRAM",
-    "FUGLE", "TWSE_MIS", "YAHOO", "ALPACA",
+    "FUGLE", "TWSE_MIS", "YAHOO", "ALPACA", "TWSE_EVENT", "TPEX_EVENT", "TWSE_INDEX_TR",
 }
 QUOTE_SOURCES = {"FUGLE": TAIPEI, "TWSE_MIS": TAIPEI, "YAHOO": ZoneInfo("America/New_York"),
                  "ALPACA": ZoneInfo("America/New_York")}
@@ -41,7 +41,12 @@ FILES = {
     "minutes": ["date", "code", "time", "open", "high", "low", "close"],
     "quotes": ["source", "code", "date", "time", "price", "reference", "reference_date", "z"],
     "faults": ["source", "date", "mode"],
+    "events": ["date", "code", "type", "prev_close", "reference"],
+    "index_tr": ["date", "close", "step"],
 }
+EVENT_TYPES = {"DIVIDEND", "CAPITAL_REDUCTION", "PAR_VALUE_CHANGE", "SPLIT"}
+# 沒有 index_tr.csv 時，每個有股價的日子都用這個報酬指數，007 的試算才有大盤可比
+DEFAULT_INDEX_TR = Decimal("40000")
 REQUIRED_FILES = {"stocks", "prices"}
 
 
@@ -135,6 +140,23 @@ class Fixtures:
                         k: number(row[k]) or close for k in ("open", "high", "low", "close")}
         self.quotes = quote_table(read_rows(folder, "quotes"))
         self.faults = [check_fault(row) for row in read_rows(folder, "faults")]
+        self.events = []
+        for row in read_rows(folder, "events"):
+            self._check_code("events", row["code"])
+            if row["type"] not in EVENT_TYPES:
+                raise FixtureError(f"events.csv：{row['code']} 的 type 要是 {'、'.join(sorted(EVENT_TYPES))}")
+            if number(row["prev_close"]) is None or number(row["reference"]) is None:
+                raise FixtureError(f"events.csv：{row['code']} 的 prev_close、reference 必填")
+            self.events.append({**row, "date": date.fromisoformat(row["date"])})
+        index_rows = read_rows(folder, "index_tr")
+        self.index_tr = {}
+        if index_rows:
+            for row in index_rows:
+                close, step = number(row["close"]), number(row.get("step")) or Decimal(0)
+                for index, day in enumerate(expand_dates(row["date"], holidays)):
+                    self.index_tr[day] = close + step * index
+        else:
+            self.index_tr = {day: DEFAULT_INDEX_TR for day, bars in self.prices.items() if any(bars.values())}
 
     def _check_code(self, name, code):
         if code not in self.stocks:
@@ -367,6 +389,51 @@ def tpex_body(source, day, rows):
     return {"date": day.strftime("%Y%m%d"), "tables": tables, "stat": "ok"}
 
 
+def roc_compact(day):
+    return f"{day.year - 1911}{day.month:02d}{day.day:02d}"
+
+
+# 007 公司事件：路徑 → (市場, 種類, 欄位, 日期格式)。欄位與日期格式照 2026-12-22 實際查到的真實表頭
+EVENT_REPORTS = {
+    "/twse/rwd/zh/exRight/TWT49U": ("TWSE", "DIVIDEND", [
+        "資料日期", "股票代號", "股票名稱", "除權息前收盤價", "除權息參考價", "權值+息值", "權/息"], roc_title),
+    "/twse/rwd/zh/reducation/TWTAUU": ("TWSE", "CAPITAL_REDUCTION", [
+        "恢復買賣日期", "股票代號", "名稱", "停止買賣前收盤價格", "恢復買賣參考價", "漲停價格", "跌停價格"], roc_date),
+    "/twse/rwd/zh/change/TWTB8U": ("TWSE", "PAR_VALUE_CHANGE", [
+        "恢復買賣日期", "股票代號", "名稱", "停止買賣前收盤價格", "恢復買賣參考價", "漲停價格", "跌停價格"], roc_date),
+    "/twse/rwd/zh/split/TWTCAU": ("TWSE", "SPLIT", [
+        "恢復買賣日期", "ETF代號", "名稱", "分割(反分割)", "停止買賣前收盤價格", "恢復買賣參考價"], roc_date),
+    "/tpex/www/zh-tw/bulletin/exDailyQ": ("TPEX", "DIVIDEND", [
+        "除權息日期", "代號", "名稱", "除權息前收盤價", "除權息參考價"], roc_date),
+    "/tpex/www/zh-tw/bulletin/revivt": ("TPEX", "CAPITAL_REDUCTION", [
+        "恢復買賣日期", "股票代號", "名稱", "最後交易日之收盤價格", "減資恢復買賣開始日參考價格"], roc_compact),
+    "/tpex/www/zh-tw/bulletin/pvChgRslt": ("TPEX", "PAR_VALUE_CHANGE", [
+        "恢復買賣日期", "證券代號", "證券名稱", "最後交易日之收盤價格", "恢復買賣開始參考價"], roc_compact),
+}
+
+
+def event_row(fields, formatter, event, name):
+    values = {"date": formatter(event["date"]), "code": event["code"], "name": name,
+              "prev": money(number(event["prev_close"])), "ref": money(number(event["reference"]))}
+    row = []
+    for field in fields:
+        if field.endswith("日期"):
+            row.append(values["date"])
+        elif field.endswith("代號"):
+            row.append(values["code"])
+        elif field.endswith("名稱"):
+            row.append(values["name"])
+        elif "收盤" in field:
+            row.append(values["prev"])
+        elif "參考價" in field:
+            row.append(values["ref"])
+        elif field == "分割(反分割)":
+            row.append("分割")
+        else:
+            row.append("")
+    return row
+
+
 # 路徑 → (來源代號, 資料表名稱, 列格式)
 DATED = {
     "/twse/rwd/zh/afterTrading/MI_INDEX": ("TWSE_PRICE", "prices", twse_price_row),
@@ -422,6 +489,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.dated(path, query)
             elif path in REVENUE:
                 self.revenue(path)
+            elif path in EVENT_REPORTS:
+                self.event_report(path, query)
+            elif path == "/twse/rwd/zh/TAIEX/MFI94U":
+                self.total_return_index(query)
             elif path == "/twse/exchangeReport/STOCK_DAY":
                 self.stock_day(query)
             elif path == "/mis":
@@ -480,6 +551,42 @@ class Handler(BaseHTTPRequestHandler):
             rows = rows[:len(rows) // 2]
         shown = day - timedelta(days=1) if mode == "wrong_date" else day
         self.reply((twse_body if source.startswith("TWSE") else tpex_body)(source, shown, rows))
+
+    def event_report(self, path, query):
+        """007 除權息、減資、面額變更、分割。期間兩端都含；故障設定用 TWSE_EVENT、TPEX_EVENT，日期看 startDate。"""
+        exchange, kind, fields, formatter = EVENT_REPORTS[path]
+        start = datetime.strptime(query["startDate"].replace("/", ""), "%Y%m%d").date()
+        end = datetime.strptime(query["endDate"].replace("/", ""), "%Y%m%d").date()
+        source = f"{exchange}_EVENT"
+        if self.faulted(source, start):
+            return
+        fixtures = self.state.load()
+        rows = [event_row(fields, formatter, e, fixtures.stocks[e["code"]]["name"]) for e in sorted(
+            fixtures.events, key=lambda e: (e["date"], e["code"]))
+            if e["type"] == kind and start <= e["date"] <= end and fixtures.stocks[e["code"]]["exchange"] == exchange]
+        if self.state.fault(source, start) == "pending":
+            rows = []
+        if exchange == "TPEX":
+            self.reply({"date": f"{start:%Y%m%d}~{end:%Y%m%d}", "stat": "ok", "tables": [
+                {"title": "", "totalCount": len(rows), "fields": fields, "data": rows, "summary": [], "notes": []}]})
+        elif rows:
+            self.reply({"stat": "OK", "title": "", "fields": fields, "data": rows, "total": len(rows)})
+        else:
+            self.reply({"stat": "很抱歉，沒有符合條件的資料!", "total": 0})
+
+    def total_return_index(self, query):
+        """007 加權股價報酬指數（含股利）的一個月份。故障設定用 TWSE_INDEX_TR。"""
+        month = query["date"][:6]
+        if self.faulted("TWSE_INDEX_TR"):
+            return
+        fixtures = self.state.load()
+        days = sorted(d for d in fixtures.index_tr if d.strftime("%Y%m") == month)
+        if self.state.fault("TWSE_INDEX_TR") == "pending" or not days:
+            self.reply({"stat": "很抱歉，沒有符合條件的資料!", "total": 0})
+            return
+        rows = [[roc_date(d), money(fixtures.index_tr[d])] for d in days]
+        self.reply({"stat": "OK", "date": query["date"], "title": f"{month[:4]}年{month[4:]}月 發行量加權股價報酬指數",
+                    "fields": ["日　期", "發行量加權股價報酬指數"], "data": rows})
 
     def stock_day(self, query):
         """單一上市股票的整月日成交，app 替歷史不足的自選股補資料時使用。故障設定比照 TWSE_PRICE。"""

@@ -74,7 +74,7 @@ public class EventReportClient {
      * 證交所查無資料回 {@code {"stat":"很抱歉，沒有符合條件的資料!"}}；櫃買回 {@code stat: ok} 加上空的 {@code data}。
      * 兩種都已在 2026-12-22 實際確認。
      */
-    static List<Table> parse(MarketSource source, byte[] body) {
+    public static List<Table> parse(MarketSource source, byte[] body) {
         ReportParser.Report report;
         try {
             report = ReportParser.parse(body, code -> true, row -> {

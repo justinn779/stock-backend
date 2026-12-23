@@ -152,4 +152,28 @@ class SnapshotBuilderTest {
         assertThat(store.currentDates(calendar.get(0), dataDate)).hasSize(10);
         assertThat(builder.buildMissing(dataDate, 30, () -> true).built()).isZero();
     }
+
+    @Test
+    void laterDataDoesNotChangeAnEarlierSnapshot() {
+        // 先在只有到第 250 天的資料時算第 250 天，再加入之後的極端股價、法人與除權息，重算結果要完全相同
+        int at = 250;
+        jdbc.update("DELETE FROM price_history WHERE trade_date > ?", calendar.get(at));
+        jdbc.update("DELETE FROM chip_metric WHERE trade_date > ?", calendar.get(at));
+        builder.buildMissing(calendar.get(at), 1, () -> false);
+        byte[] before = store.load(calendar.get(at), calendar.get(at)).get(0).encode();
+
+        for (int i = at + 1; i < at + 10; i++) {
+            jdbc.update("INSERT INTO price_history (code, trade_date, open_price, high_price, low_price, close_price, "
+                    + "volume, turnover, fetched_at) VALUES ('2330', ?, 9000, 9999, 1, 5000, 99999999, 9000000000000, "
+                    + "CURRENT_TIMESTAMP)", calendar.get(i));
+            jdbc.update("INSERT INTO chip_metric (code, trade_date, foreign_net_shares, institutional_net_shares, "
+                    + "fetched_at) VALUES ('2330', ?, 999999999, 999999999, CURRENT_TIMESTAMP)", calendar.get(i));
+        }
+        jdbc.update("INSERT INTO corporate_event (code, event_date, event_type, prev_close, reference_price, exchange, "
+                + "updated_at) VALUES ('2330', ?, 'DIVIDEND', 100, 50, 'TWSE', CURRENT_TIMESTAMP)", calendar.get(at + 1));
+        jdbc.update("DELETE FROM strategy_snapshot");
+        builder.buildMissing(calendar.get(at), 1, () -> false);
+        assertThat(store.load(calendar.get(at), calendar.get(at)).get(0).encode()).isEqualTo(before);
+        jdbc.update("DELETE FROM corporate_event");
+    }
 }

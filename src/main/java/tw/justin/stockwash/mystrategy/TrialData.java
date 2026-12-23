@@ -52,6 +52,8 @@ public class TrialData {
     private final Path cacheDir;
     private volatile Window cached;
     private volatile long lastUsed = System.nanoTime();
+    /** 每個資料日只做一次 11% 檢查。 */
+    private volatile LocalDate checkedDate;
 
     public TrialData(SnapshotStore snapshots, CorporateEventStore events, CorporateEventSync eventSync,
             TotalReturnIndexSync index, MyStrategyProperties properties,
@@ -105,6 +107,10 @@ public class TrialData {
         check(cancelled);
         Window window = new Window(dataDate, days, new AdjustmentFactors(events.between(from, dataDate)),
                 index.between(from, dataDate));
+        if (!dataDate.equals(checkedDate)) {
+            checkedDate = dataDate;
+            warnSuspects(AdjustmentCheck.check(days, window.factors()));
+        }
         cached = window;
         lastUsed = System.nanoTime();
         return window;
@@ -125,6 +131,13 @@ public class TrialData {
 
     boolean isCached() {
         return cached != null;
+    }
+
+    private static void warnSuspects(List<AdjustmentCheck.Suspect> suspects) {
+        if (!suspects.isEmpty()) {
+            log.warn("還原後單日漲跌超過 {}% 的有 {} 筆，可能漏抓事件，前幾筆：{}", (int) AdjustmentCheck.LIMIT_PCT,
+                    suspects.size(), suspects.subList(0, Math.min(10, suspects.size())));
+        }
     }
 
     private static void check(BooleanSupplier cancelled) {

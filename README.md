@@ -102,6 +102,19 @@ curl.exe -X POST -H "Authorization: Bearer qa-local-trigger" http://localhost:18
 
 本機測試環境的管理憑證是 `qa-local-admin-token-for-tests-only`。
 
+### 我的策略（007）的設定
+
+每日選股發布後會接著補公司事件、報酬指數和快照（快照數 ＝ 試算天數 ＋ 1）。也可以手動觸發：
+`curl.exe -X POST -H "Authorization: Bearer qa-local-trigger" http://localhost:18080/api/my-strategy/snapshot-runs`。
+
+| 環境變數 | 預設 | 說明 |
+| --- | --- | --- |
+| `STOCKWASH_LAB_TRIAL_DAYS` | 250 | 試算的選股日數。快照、歷史都跟著縮小；每個快照日仍要有約 128 個交易日的股價 |
+| `STOCKWASH_LAB_COST_PCT` | 0.585 | 來回成本（%） |
+| `STOCKWASH_LAB_LIMIT_PER_MINUTE` | 10 | 每個 IP 每分鐘的試算次數 |
+| `STOCKWASH_LAB_LIMIT_PER_HOUR` | 60 | 每個 IP 每小時 |
+| `STOCKWASH_LAB_LIMIT_GLOBAL_PER_HOUR` | 200 | 全站每小時 |
+
 ### 資料檔
 
 UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開頭是註解。修改後約 1 秒生效，不必重啟。
@@ -126,6 +139,8 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 | `minutes.csv` | `date,code,time,open,high,low,close` | Yahoo 1 分鐘線。`time` 可寫 `09:42` 或 `09:00..13:24`；價格全空代表那一分鐘沒有成交；整天沒有列代表 Yahoo 查無資料 |
 | `quotes.csv` | `source,code,date,time,price,reference,reference_date,z` | 即時報價，見下方 |
 | `faults.csv` | `source,date,mode` | 來源故障，見下方。`date` 空白代表所有日期 |
+| `events.csv` | `date,code,type,prev_close,reference` | 007 公司事件。`type`：`DIVIDEND`（除權息）、`CAPITAL_REDUCTION`、`PAR_VALUE_CHANGE`、`SPLIT`（只有上市）。`date` 是除權息日或恢復買賣日，只能寫單日。還原係數 ＝ `prev_close` ÷ `reference` |
+| `index_tr.csv` | `date,close,step` | 007 加權股價報酬指數（含股利）。沒有這個檔時，每個有股價的日子都是 40,000 |
 
 準備資料時要注意：
 
@@ -149,6 +164,7 @@ UTF-8 的 CSV（Excel 存的 BOM 可以），第一列是欄位名稱，`#` 開�
 `source` 用 API `failedSource` 的同一組代號：`TWSE_PRICE`、`TPEX_PRICE`、`TWSE_INSTITUTIONAL`、`TPEX_INSTITUTIONAL`、
 `TWSE_MARGIN`、`TPEX_MARGIN`、`TWSE_VALUATION`、`TPEX_VALUATION`、`TWSE_REVENUE`、`TPEX_REVENUE`、`MACRO`、`YAHOO_MINUTE`、`TELEGRAM`。
 即時報價另有 `FUGLE`、`TWSE_MIS`、`YAHOO`、`ALPACA`，支援 `error`、`timeout`、`pending`，`date` 請留空白。
+007 另有 `TWSE_EVENT`、`TPEX_EVENT`（`date` 對應查詢期間的第一天）和 `TWSE_INDEX_TR`（`date` 請留空白），支援 `error`、`timeout`、`pending`。
 
 | `mode` | 行為 |
 | --- | --- |

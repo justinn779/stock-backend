@@ -67,14 +67,36 @@ public class SnapshotStore {
     public List<byte[]> loadPayloads(LocalDate from, LocalDate to) {
         List<byte[]> payloads = new ArrayList<>();
         long[] bytes = new long[1];
-        jdbc.query("SELECT payload FROM strategy_snapshot WHERE format_version = ? AND snapshot_date BETWEEN ? AND ? "
-                + "ORDER BY snapshot_date", rs -> {
-                    byte[] payload = rs.getBytes(1);
-                    bytes[0] += payload.length;
-                    payloads.add(payload);
-                }, DailySnapshot.FORMAT_VERSION, from, to);
+        jdbc.query(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement("SELECT payload FROM strategy_snapshot "
+                    + "WHERE format_version = ? AND snapshot_date BETWEEN ? AND ? ORDER BY snapshot_date");
+            forceBinary(ps);
+            ps.setInt(1, DailySnapshot.FORMAT_VERSION);
+            ps.setObject(2, from);
+            ps.setObject(3, to);
+            return ps;
+        }, rs -> {
+            byte[] payload = rs.getBytes(1);
+            bytes[0] += payload.length;
+            payloads.add(payload);
+        });
         log.info("讀取快照 {}～{}：{} 天、{} 位元組", from, to, payloads.size(), bytes[0]);
         return payloads;
+    }
+
+    /**
+     * PostgreSQL 驅動程式預設要同一個查詢執行 5 次後才用二進位格式，之前 BYTEA 用文字（十六進位）傳，量是兩倍。
+     * 門檻設成 -1 讓這個查詢一開始就用二進位。H2 沒有這個設定，略過。
+     */
+    private static void forceBinary(java.sql.PreparedStatement ps) {
+        try {
+            Class<?> pg = Class.forName("org.postgresql.PGStatement");
+            if (ps.isWrapperFor(pg)) {
+                pg.getMethod("setPrepareThreshold", int.class).invoke(ps.unwrap(pg), -1);
+            }
+        } catch (ReflectiveOperationException | java.sql.SQLException e) {
+            log.debug("無法設定二進位傳輸：{}", e.toString());
+        }
     }
 
     /** 最近 count 個目前格式的快照日期，由新到舊。 */
