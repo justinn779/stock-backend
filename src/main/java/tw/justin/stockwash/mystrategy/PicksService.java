@@ -73,11 +73,11 @@ public class PicksService {
         for (java.util.Iterator<String> it = root.fieldNames(); it.hasNext();) {
             String name = it.next();
             if (!Set.of("strategy").contains(name)) {
-                throw new InvalidParameterException(name, "不認得的欄位 " + name + "，請刪除");
+                throw new InvalidParameterException(name, "有不認得的設定，請更新網頁後再試");
             }
         }
         if (!root.has("strategy")) {
-            throw new InvalidParameterException("strategy", "缺少欄位 strategy");
+            throw new InvalidParameterException("strategy", "缺少「" + FieldLabels.name("strategy") + "」，請更新網頁後再試");
         }
         TrialSpec spec = TrialInput.parseStrategy(root.get("strategy"), "strategy.", NO_PRINCIPAL);
         return picks(spec);
