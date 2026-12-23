@@ -31,6 +31,7 @@ import tw.justin.stockwash.job.JobLockStore;
  * <li>每份範本在 {@link TemplateInput#PRINCIPALS} 四種金額的試算結果先算好存檔，首頁不用等試算。
  * 匯入後立刻算；之後每 {@value #CHECK_MINUTES} 分鐘檢查試算資料有沒有新的一天（快照完成後），有就重算。</li>
  * <li>沒有範本時仍提供同期大盤（Josh 12/21 決定）。</li>
+ * <li>使用者的試算有在算或排隊時先等它算完，不同時跑（Render 只有 0.1 核）。</li>
  * <li>每日選股、每週調整、快照更新執行中不算，執行中遇到就停下，下次再算。新結果完成前繼續提供舊的。</li>
  * </ul>
  */
@@ -38,6 +39,7 @@ import tw.justin.stockwash.job.JobLockStore;
 public class TemplateService {
 
     static final long CHECK_MINUTES = 15;
+    static final long WAIT_FOR_TRIALS_MINUTES = 10;
     private static final Duration STALE_AFTER = Duration.ofMinutes(10);
     /** 停止檢查最多隔多久查一次資料庫的鎖。 */
     private static final long LOCK_CHECK_NANOS = 2_000_000_000L;
@@ -68,6 +70,7 @@ public class TemplateService {
     private final TrialData data;
     private final JobLockStore locks;
     private final MyStrategyProperties properties;
+    private final TrialService trials;
     private final JsonMapper json;
     private final boolean schedulerEnabled;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -79,13 +82,16 @@ public class TemplateService {
     private volatile boolean forceNext;
     private volatile TemplateList cached;
     private volatile long lastCheck;
+    /** 測試可以縮短。 */
+    volatile long waitForTrialsNanos = WAIT_FOR_TRIALS_MINUTES * 60_000_000_000L;
 
     public TemplateService(TemplateStore store, TrialData data, JobLockStore locks, MyStrategyProperties properties,
-            JsonMapper json, @Value("${stockwash.scheduler.enabled:true}") boolean schedulerEnabled) {
+            TrialService trials, JsonMapper json, @Value("${stockwash.scheduler.enabled:true}") boolean schedulerEnabled) {
         this.store = store;
         this.data = data;
         this.locks = locks;
         this.properties = properties;
+        this.trials = trials;
         this.json = json;
         this.schedulerEnabled = schedulerEnabled;
         this.lastCheck = System.nanoTime();
@@ -152,6 +158,13 @@ public class TemplateService {
      * @return 有沒有算
      */
     boolean compute(boolean force) {
+        if (!waitForTrials()) {
+            log.info("使用者的試算一直在排隊，範本結果稍後再算");
+            if (force) {
+                forceNext = true;
+            }
+            return false;
+        }
         if (busy()) {
             log.info("每日選股、每週調整或快照更新執行中，範本結果稍後再算");
             if (force) {
@@ -182,6 +195,9 @@ public class TemplateService {
                 com.fasterxml.jackson.databind.JsonNode strategy = TemplateParsing.read(row.template().strategyJson());
                 Map<Long, String> byPrincipal = new LinkedHashMap<>();
                 for (long principal : TemplateInput.PRINCIPALS) {
+                    if (!waitForTrials()) {
+                        throw new CancellationException("使用者的試算一直在排隊");
+                    }
                     TrialSpec spec = TrialInput.parseStrategy(strategy, "strategy.", principal);
                     TrialEngine.Outcome outcome = TrialEngine.run(window.days(), window.factors(), window.benchmark(),
                             properties.costPct(), spec, cancelled);
@@ -220,6 +236,27 @@ public class TemplateService {
                     .multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).doubleValue()));
         }
         return new Benchmark(TrialSummary.BENCHMARK_NAME, daily.get(daily.size() - 1).returnPct(), daily);
+    }
+
+    /**
+     * Render 只有 0.1 核：使用者的試算有在算或排隊時先等，不和它同時跑。
+     *
+     * @return false 代表等了 {@value #WAIT_FOR_TRIALS_MINUTES} 分鐘仍在忙，這次不算
+     */
+    private boolean waitForTrials() {
+        long until = System.nanoTime() + waitForTrialsNanos;
+        while (trials.busy()) {
+            if (System.nanoTime() > until) {
+                return false;
+            }
+            try {
+                Thread.sleep(Math.min(2000, Math.max(1, waitForTrialsNanos / 1_000_000)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean busy() {

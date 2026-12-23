@@ -151,6 +151,11 @@ public class TrialService {
         }
     }
 
+    /** 有正在算或排隊中的試算（007-3 的範本計算會先讓給使用者的試算）。 */
+    public synchronized boolean busy() {
+        return entries.values().stream().anyMatch(Entry::active);
+    }
+
     public synchronized Trial find(String id) {
         return view(require(id));
     }

@@ -52,6 +52,8 @@ class MyStrategyOverviewApiTest {
     TemplateService templates;
     @MockitoBean
     EventReportClient client;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    TrialService trials;
 
     @BeforeEach
     void seed() {
@@ -244,6 +246,21 @@ class MyStrategyOverviewApiTest {
         templates.awaitIdle();
         mvc.perform(get("/api/my-strategy/templates")).andExpect(jsonPath("$.templates.length()").value(1))
                 .andExpect(jsonPath("$.templates[0].id").value("keep"));
+    }
+
+    @Test
+    void waitsForUserTrialsFirst() {
+        org.mockito.Mockito.doReturn(true).when(trials).busy();
+        templates.waitForTrialsNanos = 50_000_000L;
+        try {
+            assertThat(templates.compute(true)).isFalse();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM my_strategy_template_state", Integer.class)).isZero();
+            org.mockito.Mockito.doReturn(false).when(trials).busy();
+            assertThat(templates.compute(true)).isTrue();
+        } finally {
+            org.mockito.Mockito.reset(trials);
+            templates.waitForTrialsNanos = TemplateService.WAIT_FOR_TRIALS_MINUTES * 60_000_000_000L;
+        }
     }
 
     @Test
