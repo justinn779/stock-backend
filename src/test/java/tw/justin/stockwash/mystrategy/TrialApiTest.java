@@ -186,4 +186,17 @@ class TrialApiTest {
         assertThat(again.days().size()).isEqualTo(4);
         assertThat(again.benchmark()).hasSize(4);
     }
+
+    @Test
+    void optionsNeedNoTokenAndListEveryCondition() throws Exception {
+        mvc.perform(get("/api/my-strategy/options")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaults.principal").value(100000))
+                .andExpect(jsonPath("$.defaults.strategy.direction").value("LONG"))
+                .andExpect(jsonPath("$.defaults.strategy.allocation.amountPerStock").isEmpty())
+                .andExpect(jsonPath("$.indicators.length()").value(ConditionKey.values().length))
+                .andExpect(jsonPath("$.indicators[0].key").value("CHIP_INSTITUTIONAL_NET"))
+                .andExpect(jsonPath("$.indicators[0].min").isEmpty())
+                .andExpect(jsonPath("$.ranges[?(@.field == 'strategy.exit.takeProfit.PCT')].max").value(100))
+                .andExpect(jsonPath("$.maxConditions").value(5)).andExpect(jsonPath("$.operators.length()").value(4));
+    }
 }

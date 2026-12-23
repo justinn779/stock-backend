@@ -21,7 +21,7 @@
 | 條件通知／智慧單（006） | `smartorder`：`SmartOrderSchedulerService`、`ConditionEvaluator`、`RuleCheckStore`、`AlertMessage`、`TelegramNotifierService` |
 | 交易時段、休市日、喚醒 | `schedule`：`MarketHoursService`、`MarketCalendar`、`KeepAliveService`、`DailyIngestionScheduler`；`api/HealthController` |
 | 長時間工作的互斥 | `job`：`ExclusiveJob`、`JobLockStore`（資料庫鎖加心跳；1 篩選、2 調整、3 試算資料） |
-| 我的策略（007-1，進行中） | `mystrategy`：資料 `StrategyDataService`（每日選股發布後補事件、報酬指數、快照 `SnapshotBuilder`）；試算 `TrialInput`→`TrialEngine`→`TrialSummary`；API `TrialService`（單執行緒排隊、記憶體結果、次數限制、每日選股開始時 `yieldToScreener`）、`TrialData`（壓縮快照放記憶體＋暫存檔，閒置 10 分鐘釋放）；來源在 `market/EventReportClient` |
+| 我的策略（007-1，進行中） | `mystrategy`：資料 `StrategyDataService`（每日選股發布後補事件、報酬指數、快照 `SnapshotBuilder`）；試算 `TrialInput`→`TrialEngine`→`TrialSummary`；API `TrialService`（單執行緒排隊、記憶體結果、次數限制、每日選股開始時 `yieldToScreener`）、`TrialData`（壓縮快照放記憶體＋暫存檔，閒置 10 分鐘釋放）；條件清單 `TrialOptions`（`GET /options`，007-2，範圍要和 `TrialInput` 的檢查一致）；來源在 `market/EventReportClient` |
 | 我的策略總覽（007-3） | `mystrategy`：`MyStrategyOverviewController`；今天的選股 `PicksService`（最新一天快照留記憶體，選股呼叫 `TrialEngine.selectOn`，和試算同一段）；範本 `TemplateInput`（匯入檢查）、`TemplateStore`、`TemplateService`（匯入後與每 15 分鐘檢查資料日，先算好 4 種金額的結果與同期大盤）；匯入腳本 `scripts/import-templates.ps1` |
 
 API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
