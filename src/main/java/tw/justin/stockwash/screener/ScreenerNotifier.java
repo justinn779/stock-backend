@@ -21,7 +21,9 @@ public class ScreenerNotifier {
     private static final Logger log = LoggerFactory.getLogger(ScreenerNotifier.class);
     private static final Map<String, String> DIMENSION_NAMES = Map.of("TECHNICAL", "技術", "CHIP", "籌碼",
             "FUNDAMENTAL", "基本", "MACRO", "總經");
-    /** 理由太長時依序縮短，0 代表不附理由。標的和警語不會省略。 */
+    /** 成績警示：固定文字，不依回測結果切換。縮短理由時也不會省略。 */
+    static final String LOSS_WARNING = "過去一年回測為虧損，僅供觀察";
+    /** 理由太長時依序縮短，0 代表不附理由。標的、成績警示和警語不會省略。 */
     private static final int[] REASON_LIMITS = { 200, 80, 40, 20, 0 };
 
     private final ScreenerStore store;
@@ -75,7 +77,8 @@ public class ScreenerNotifier {
     private static String compose(ScreenerStore.Day day, List<ScreenerStore.Prediction> today, LocalDate previousDate,
             List<ScreenerStore.Prediction> previous, String warning, int reasonLimit) {
         StringBuilder sb = new StringBuilder();
-        sb.append("【今日訊號】資料日期 ").append(day.dataDate()).append('\n');
+        sb.append("【今日清單】資料日期 ").append(day.dataDate()).append('\n');
+        sb.append(LOSS_WARNING).append('\n');
         sb.append("掃描 ").append(day.scannedTwse() + day.scannedTpex()).append(" 檔（上市 ").append(day.scannedTwse())
                 .append("、上櫃 ").append(day.scannedTpex()).append("），符合條件 ").append(day.eligibleCount()).append(" 檔\n");
         for (Direction direction : Direction.values()) {
@@ -86,8 +89,8 @@ public class ScreenerNotifier {
             }
             for (ScreenerStore.Prediction p : list) {
                 sb.append(p.rank()).append(". ").append(p.code()).append(' ').append(p.name()).append("　收盤 ")
-                        .append(plain(p.signalClose())).append("　分數 ").append(signed(p.shortScore()))
-                        .append("　預計 ").append(direction.isLong() ? "+" : "-")
+                        .append(plain(p.signalClose())).append("　評分 ").append(signed(p.shortScore()))
+                        .append("　目標幅度 ").append(direction.isLong() ? "+" : "-")
                         .append(p.expectedMovePct().setScale(2, RoundingMode.HALF_UP)).append("%\n");
                 if (reasonLimit > 0) {
                     sb.append("　").append(shorten(reasons(p.dimensions()), reasonLimit)).append('\n');

@@ -13,6 +13,7 @@ import tw.justin.stockwash.scoring.StrategyParams;
 /** 從目前版本產生候選：每次只改一個參數、往下或往上一步。順序固定，同分時前面的優先。 */
 final class CandidateGenerator {
 
+    static final String THRESHOLD_LABEL = "入選最低分數";
     private static final int MAX_WEIGHT = 4;
     private static final BigDecimal TECHNICAL_STEP = new BigDecimal("0.1");
     private static final BigDecimal TECHNICAL_MIN = new BigDecimal("0.2");
@@ -69,7 +70,7 @@ final class CandidateGenerator {
             StrategyParams changed = new StrategyParams(p.rsiWeight(), p.macdWeight(), p.ma5Weight(),
                     p.technicalWeight(), p.entryThreshold().add(step));
             result.add(new Candidate(changed,
-                    "進榜門檻 " + text(p.entryThreshold()) + " → " + text(changed.entryThreshold())));
+                    THRESHOLD_LABEL + " " + text(p.entryThreshold()) + " → " + text(changed.entryThreshold())));
         }
         return result;
     }
