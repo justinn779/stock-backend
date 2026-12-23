@@ -126,6 +126,7 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
   - 某一年沒有資料時，平日都當交易日。
   - 美股提早收盤（13:00）的日子仍當作 16:00 收盤。
 - **證交所 OpenAPI 的回應沒有標示字元集**，要用位元組讀取、再以 UTF-8 解析。
+- **PostgreSQL 驗證**：`PostgresV20Test` 平常略過；設定 `STOCKWASH_PG_TEST_URL`（空的 PostgreSQL，帳密 stockwash）才執行，檢查 V1～V20 與讀快照用二進位格式（pgjdbc 預設前 4 次用文字，`SnapshotStore` 已強制二進位，log 會印傳輸格式）。
 - **007 試算設定**（QA 可縮小）：`STOCKWASH_LAB_TRIAL_DAYS`（250，快照數 = 這個 + 1）、`STOCKWASH_LAB_COST_PCT`（0.585）、`STOCKWASH_LAB_LIMIT_PER_MINUTE`（10）、`STOCKWASH_LAB_LIMIT_PER_HOUR`（60）、`STOCKWASH_LAB_LIMIT_GLOBAL_PER_HOUR`（200）。次數限制的 IP 取 `X-Forwarded-For` 最右邊的值。
 - **007 事件來源**：查無資料時證交所回「沒有符合條件的資料」、櫃買回空 `data`，其他都算失敗。欄位依標題找（見 `EventTableReader`）。會觸發每日選股的測試要設 `stockwash.my-strategy.data-sync-enabled=false`，否則會連到真的證交所。
 - 美股盤中按「更新」，會把當天還沒收盤的日線存進資料庫。報價邏輯會把收盤前存的日線排除，但其他地方讀日線時要注意。
