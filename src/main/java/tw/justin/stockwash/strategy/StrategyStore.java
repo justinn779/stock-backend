@@ -61,7 +61,7 @@ public class StrategyStore {
 
     private static Version toVersion(ResultSet rs, int i) throws SQLException {
         return new Version(rs.getString("version"), rs.getInt("version_no"), rs.getString("based_on"),
-                rs.getString("change_summary"), toParams(rs, ""));
+                StrategyTexts.renameLegacy(rs.getString("change_summary")), toParams(rs, ""));
     }
 
     static StrategyParams toParams(ResultSet rs, String prefix) throws SQLException {
