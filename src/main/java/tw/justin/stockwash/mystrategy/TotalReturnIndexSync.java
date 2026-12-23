@@ -62,6 +62,13 @@ public class TotalReturnIndexSync {
         }, cancelled);
     }
 
+    /** 已有資料日（含）的指數。 */
+    public boolean isCurrent(LocalDate dataDate) {
+        LocalDate latest = jdbc.queryForObject("SELECT MAX(trade_date) FROM index_price_history WHERE index_code = ?",
+                LocalDate.class, INDEX_CODE);
+        return latest != null && !latest.isBefore(dataDate);
+    }
+
     record DayClose(LocalDate date, BigDecimal close) {
     }
 

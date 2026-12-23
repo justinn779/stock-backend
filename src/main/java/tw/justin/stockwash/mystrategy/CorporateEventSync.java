@@ -74,6 +74,19 @@ public class CorporateEventSync {
         return total;
     }
 
+    /** 每個來源都已抓到資料日（含）。 */
+    public boolean isCurrent(LocalDate dataDate) {
+        for (Report report : Report.values()) {
+            for (Exchange exchange : Exchange.values()) {
+                if (report.supports(exchange) && store.fetchedThrough(progressKey(report, exchange))
+                        .map(d -> d.isBefore(dataDate)).orElse(true)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     static String progressKey(Report report, Exchange exchange) {
         return exchange + "_" + report;
     }

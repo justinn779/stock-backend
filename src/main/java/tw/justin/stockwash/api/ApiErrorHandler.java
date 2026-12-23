@@ -5,11 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tw.justin.stockwash.mystrategy.MyStrategyController;
 import tw.justin.stockwash.screener.ScreenerController;
 import tw.justin.stockwash.strategy.StrategyController;
 
 /** 篩選與策略 API 統一的錯誤格式。其他端點維持原本的行為。 */
-@RestControllerAdvice(assignableTypes = { ScreenerController.class, StrategyController.class })
+@RestControllerAdvice(assignableTypes = { ScreenerController.class, StrategyController.class,
+        MyStrategyController.class })
 public class ApiErrorHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);

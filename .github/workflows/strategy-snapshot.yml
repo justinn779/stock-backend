@@ -1,0 +1,25 @@
+# 007 我的策略：手動補齊試算資料（公司事件、報酬指數、最近 251 個交易日的快照）。
+# 第一次部署後在週末白天執行一次；平日由每日選股完成後自動更新，不需要這個 workflow。
+# 憑證和每日選股相同（GitHub Secret SCREENER_TRIGGER_TOKEN）。
+name: 補策略快照
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strategy-snapshot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/run-job.sh snapshot
+        env:
+          BASE_URL: https://stockwash-backend.onrender.com
+          TRIGGER_TOKEN: ${{ secrets.SCREENER_TRIGGER_TOKEN }}

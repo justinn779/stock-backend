@@ -53,6 +53,16 @@ class SnapshotCalculatorTest {
         DailySnapshot.Stock tsmc = s.stocks().get(1);
         assertThat(tsmc.chip()).isEqualTo(1);
         assertThat(tsmc.expectedMovePct()).isPositive();
+        // 一路上漲：收盤價在均線之上、RSI 100、法人當天買超、前一日收盤少 1 元
+        assertThat(tsmc.value(SnapshotValue.VS_MA5)).isEqualTo(2.0);
+        assertThat(tsmc.value(SnapshotValue.VS_MA10)).isEqualTo(4.5);
+        assertThat(tsmc.value(SnapshotValue.RSI14)).isEqualTo(100.0);
+        assertThat(tsmc.value(SnapshotValue.INSTITUTIONAL_NET)).isEqualTo(5_000_000);
+        assertThat(tsmc.value(SnapshotValue.FOREIGN_NET)).isNaN();
+        assertThat(tsmc.value(SnapshotValue.PREV_CLOSE)).isEqualTo(168.0);
+        assertThat(tsmc.value(SnapshotValue.VOLUME_RATIO)).isEqualTo(1.0);
+        assertThat(tsmc.value(SnapshotValue.TECHNICAL_MID)).isEqualTo(0.6667);
+        assertThat(s.stocks().get(0).value(SnapshotValue.INSTITUTIONAL_NET)).isNaN();
     }
 
     @Test

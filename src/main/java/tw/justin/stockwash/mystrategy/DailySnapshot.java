@@ -35,9 +35,21 @@ public record DailySnapshot(LocalDate date, List<Stock> stocks, List<Bar> bars) 
      * @param rsi       短期子訊號 −1、0、1，和 {@code TechnicalSnapshot} 相同
      * @param chip      短期籌碼分數 −1、0、1
      * @param midScore  中期分數（基本面、總經當作 0）
+     * @param values    依 {@link SnapshotValue} 的順序，沒有資料是 NaN
      */
     public record Stock(String code, boolean eligible, int rsi, int macd, int ma5, int chip, BigDecimal midScore,
-            BigDecimal institutionalRatio, BigDecimal expectedMovePct) {
+            BigDecimal institutionalRatio, BigDecimal expectedMovePct, double[] values) {
+
+        public double value(SnapshotValue key) {
+            return values[key.ordinal()];
+        }
+    }
+
+    /** 測試和計算用：全部是 NaN 的數值。 */
+    public static double[] noValues() {
+        double[] values = new double[SnapshotValue.values().length];
+        java.util.Arrays.fill(values, Double.NaN);
+        return values;
     }
 
     /** 沒有成交時四個價格都是 null。 */
@@ -53,6 +65,7 @@ public record DailySnapshot(LocalDate date, List<Stock> stocks, List<Bar> bars) 
             out.writeInt(FORMAT_VERSION);
             out.writeLong(date.toEpochDay());
             out.writeInt(stocks.size());
+            out.writeByte(SnapshotValue.values().length);
             for (Stock s : stocks) {
                 out.writeUTF(s.code());
                 out.writeBoolean(s.eligible());
@@ -63,6 +76,9 @@ public record DailySnapshot(LocalDate date, List<Stock> stocks, List<Bar> bars) 
                 out.writeLong(pack(s.midScore(), SCORE_SCALE));
                 out.writeLong(pack(s.institutionalRatio(), RATIO_SCALE));
                 out.writeLong(pack(s.expectedMovePct(), MOVE_SCALE));
+                for (double v : s.values()) {
+                    out.writeDouble(v);
+                }
             }
             out.writeInt(bars.size());
             for (Bar b : bars) {
@@ -87,11 +103,26 @@ public record DailySnapshot(LocalDate date, List<Stock> stocks, List<Bar> bars) 
             }
             LocalDate date = LocalDate.ofEpochDay(in.readLong());
             int n = in.readInt();
+            int valueCount = in.readByte();
+            if (valueCount != SnapshotValue.values().length) {
+                throw new IllegalStateException("快照的數值有 " + valueCount + " 種，目前是 " + SnapshotValue.values().length);
+            }
             List<Stock> stocks = new ArrayList<>(n);
             for (int i = 0; i < n; i++) {
-                stocks.add(new Stock(in.readUTF(), in.readBoolean(), in.readByte(), in.readByte(), in.readByte(),
-                        in.readByte(), unpack(in.readLong(), SCORE_SCALE), unpack(in.readLong(), RATIO_SCALE),
-                        unpack(in.readLong(), MOVE_SCALE)));
+                String code = in.readUTF();
+                boolean eligible = in.readBoolean();
+                int rsi = in.readByte();
+                int macd = in.readByte();
+                int ma5 = in.readByte();
+                int chip = in.readByte();
+                BigDecimal mid = unpack(in.readLong(), SCORE_SCALE);
+                BigDecimal ratio = unpack(in.readLong(), RATIO_SCALE);
+                BigDecimal move = unpack(in.readLong(), MOVE_SCALE);
+                double[] values = new double[valueCount];
+                for (int k = 0; k < valueCount; k++) {
+                    values[k] = in.readDouble();
+                }
+                stocks.add(new Stock(code, eligible, rsi, macd, ma5, chip, mid, ratio, move, values));
             }
             int m = in.readInt();
             List<Bar> bars = new ArrayList<>(m);

@@ -146,15 +146,13 @@ public class ScoringService {
                 : last.bollingerSignal() < 0 ? "觸及布林上緣" : "布林區間內");
         DimensionScore midScore = midNotes.toScore(ScoreFormula.midTechnical(last), "綜合平均");
 
-        int slope = Double.isNaN(last.ma20Before60Days()) ? TechnicalSnapshot.NONE
-                : last.ma20() > last.ma20Before60Days() ? 1 : -1;
-        double range = last.maxClose() - last.minClose();
-        double position = range > 0 ? (last.close() - last.minClose()) / range : Double.NaN;
-        int level = Double.isNaN(position) ? TechnicalSnapshot.NONE : position > 0.8 ? -1 : position < 0.2 ? 1 : 0;
+        int slope = ScoreFormula.longSlope(last);
+        double position = ScoreFormula.longPosition(last);
+        int level = ScoreFormula.longLevel(last);
         Notes longNotes = new Notes();
         longNotes.add(slope, () -> slope > 0 ? "MA20較60交易日前上揚" : "MA20較60交易日前下彎");
         longNotes.add(level, () -> String.format("近%d個交易日區間位階%.0f%%", days, position * 100));
-        DimensionScore longScore = longNotes.toScore(ScoreFormula.average(slope, level), "綜合平均");
+        DimensionScore longScore = longNotes.toScore(ScoreFormula.longTechnical(last), "綜合平均");
 
         Map<String, DimensionScore> result = new LinkedHashMap<>();
         result.put("SHORT", shortScore);

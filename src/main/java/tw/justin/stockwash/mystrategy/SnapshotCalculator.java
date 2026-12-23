@@ -1,6 +1,7 @@
 package tw.justin.stockwash.mystrategy;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,8 +19,6 @@ import tw.justin.stockwash.screener.PriceMath;
 /**
  * 算出某一天的 {@link DailySnapshot}（BE3）。算法和 004 的 {@code BacktestLoader}／{@code Observation} 相同，
  * 用同一批共用程式，v1 的試算才會和回測逐筆一致。只看得到那一天（含）以前的列，之後加入的資料不影響結果。
- * <p>
- * 尚未接進 {@link StrategyDataService}：要先補上「可用的條件」需要的數值，並用真實資料量過時間與記憶體。
  */
 public final class SnapshotCalculator {
 
@@ -67,7 +66,13 @@ public final class SnapshotCalculator {
         return new DailySnapshot(date, stocks, dayBars);
     }
 
-    private static DailySnapshot.Stock stock(String code, boolean eligible, List<Bar> history, List<ChipMetric> chips) {
+    /**
+     * 一檔股票在某一天的資料。
+     *
+     * @param history 由新到舊，第一筆是當天；只會用到最近 180 筆
+     * @param chips   由新到舊，日期都不晚於當天
+     */
+    public static DailySnapshot.Stock stock(String code, boolean eligible, List<Bar> history, List<ChipMetric> chips) {
         int historyDays = history.size();
         int rows = Math.min(historyDays, TwScoringInput.PRICE_ROWS);
         double[] closes = new double[historyDays]; // 由舊到新
@@ -82,7 +87,76 @@ public final class SnapshotCalculator {
         return new DailySnapshot.Stock(code, eligible, technical.rsiSignal(), technical.macdSignal(),
                 technical.ma5Signal(), (int) ScoreFormula.shortChip(chips), mid,
                 PriceMath.institutionalRatio(netShares, prices.get(0).getClosePrice(), history.get(0).turnover()),
-                PriceMath.expectedMovePct(prices));
+                PriceMath.expectedMovePct(prices), values(history, closes, technical, chips));
+    }
+
+    private static double[] values(List<Bar> history, double[] closes, TechnicalSnapshot t, List<ChipMetric> chips) {
+        double[] v = DailySnapshot.noValues();
+        PriceHistory today = history.get(0).price();
+        ChipMetric chip = chips.isEmpty() || !chips.get(0).getTradeDate().equals(today.getTradeDate()) ? null
+                : chips.get(0);
+        if (chip != null) {
+            v[SnapshotValue.INSTITUTIONAL_NET.ordinal()] = orNaN(chip.getInstitutionalNetShares());
+            v[SnapshotValue.FOREIGN_NET.ordinal()] = orNaN(chip.getForeignNetShares());
+        }
+        v[SnapshotValue.TECHNICAL_MID.ordinal()] = ScoreFormula.round(ScoreFormula.midTechnical(t)).doubleValue();
+        v[SnapshotValue.TECHNICAL_LONG.ordinal()] = ScoreFormula.round(ScoreFormula.longTechnical(t)).doubleValue();
+        v[SnapshotValue.CHIP_MID.ordinal()] = ScoreFormula.round(ScoreFormula.midChip(chips)).doubleValue();
+        double close = t.close();
+        v[SnapshotValue.VS_MA5.ordinal()] = diff(close, t.ma5());
+        v[SnapshotValue.VS_MA10.ordinal()] = diff(close, ma(closes, 10));
+        v[SnapshotValue.VS_MA20.ordinal()] = diff(close, t.ma20());
+        v[SnapshotValue.RSI14.ordinal()] = t.rsi14();
+        v[SnapshotValue.MACD_HIST.ordinal()] = t.macdHist();
+        v[SnapshotValue.BOLL_UPPER_DIFF.ordinal()] = diff(close, t.bbUpper());
+        v[SnapshotValue.BOLL_LOWER_DIFF.ordinal()] = diff(close, t.bbLower());
+        v[SnapshotValue.VOLUME_RATIO.ordinal()] = volumeRatio(history);
+        v[SnapshotValue.PREV_CLOSE.ordinal()] = history.size() > 1
+                ? history.get(1).price().getClosePrice().doubleValue() : Double.NaN;
+        return v;
+    }
+
+    private static double orNaN(Long value) {
+        return value == null ? Double.NaN : value;
+    }
+
+    /** 兩者都先是 4 位小數，相減後再四捨五入一次，避免浮點誤差讓「剛好相等」的條件不成立。 */
+    private static double diff(double close, double line) {
+        return Double.isNaN(line) ? Double.NaN
+                : BigDecimal.valueOf(close).subtract(BigDecimal.valueOf(line)).setScale(4, RoundingMode.HALF_UP)
+                        .doubleValue();
+    }
+
+    /** 最近 n 日收盤平均，四捨五入到 4 位，和 {@code PriceHistoryDto} 相同。 */
+    private static double ma(double[] oldestFirst, int n) {
+        if (oldestFirst.length < n) {
+            return Double.NaN;
+        }
+        double sum = 0;
+        for (int i = oldestFirst.length - n; i < oldestFirst.length; i++) {
+            sum += oldestFirst[i];
+        }
+        return BigDecimal.valueOf(sum / n).setScale(4, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /** 和智慧單的量比相同：至少 20 筆，當日量 ÷ 最近 20 筆（含當日）有量的平均。 */
+    private static double volumeRatio(List<Bar> history) {
+        Long today = history.get(0).price().getVolume();
+        if (history.size() < 20 || today == null) {
+            return Double.NaN;
+        }
+        long sum = 0;
+        int count = 0;
+        for (int i = 0; i < 20; i++) {
+            Long v = history.get(i).price().getVolume();
+            if (v != null) {
+                sum += v;
+                count++;
+            }
+        }
+        double avg = count == 0 ? 0 : (double) sum / count;
+        return avg == 0 ? Double.NaN
+                : BigDecimal.valueOf(today / avg).setScale(4, RoundingMode.HALF_UP).doubleValue();
     }
 
     private static List<ChipMetric> chipsUpTo(List<ChipMetric> chips, LocalDate date) {

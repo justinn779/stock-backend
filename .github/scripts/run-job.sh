@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 觸發後端的背景工作並等到結束：run-job.sh screener（每日篩選）或 run-job.sh tuning（每週策略調整）。
+# 觸發後端的背景工作並等到結束：run-job.sh screener（每日篩選）、tuning（每週策略調整）或 snapshot（007 試算資料）。
 # 需要 BASE_URL、TRIGGER_TOKEN；screener 的 LAST_CHANCE=true 時「尚未公布」算失敗。
 # 每分鐘查一次狀態不能省：Render 免費方案 15 分鐘沒有外部請求就會停掉服務，背景工作會跟著中斷。
 set -euo pipefail
@@ -132,6 +132,15 @@ while true; do
     *) break ;;
   esac
 done
+
+if [ "$1" = snapshot ]; then
+  if [ "$status" = COMPLETED ]; then
+    echo "試算資料已更新：$(field '.message // ""')"
+    exit 0
+  fi
+  echo "::error::試算資料更新失敗：$(field '.message // "沒有說明"')"
+  exit 1
+fi
 
 if [ "$1" = tuning ]; then
   if [ "$status" = COMPLETED ]; then
