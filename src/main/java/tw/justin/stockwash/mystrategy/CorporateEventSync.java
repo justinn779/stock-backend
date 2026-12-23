@@ -74,6 +74,24 @@ public class CorporateEventSync {
         return total;
     }
 
+    /** 所有來源都抓到的那一天；有任何來源從沒抓過時是空的。 */
+    public java.util.Optional<LocalDate> fetchedThroughAll() {
+        LocalDate min = null;
+        for (Report report : Report.values()) {
+            for (Exchange exchange : Exchange.values()) {
+                if (!report.supports(exchange)) {
+                    continue;
+                }
+                java.util.Optional<LocalDate> d = store.fetchedThrough(progressKey(report, exchange));
+                if (d.isEmpty()) {
+                    return java.util.Optional.empty();
+                }
+                min = min == null || d.get().isBefore(min) ? d.get() : min;
+            }
+        }
+        return java.util.Optional.ofNullable(min);
+    }
+
     /** 每個來源都已抓到資料日（含）。 */
     public boolean isCurrent(LocalDate dataDate) {
         for (Report report : Report.values()) {

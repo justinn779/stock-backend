@@ -21,7 +21,7 @@
 | 條件通知／智慧單（006） | `smartorder`：`SmartOrderSchedulerService`、`ConditionEvaluator`、`RuleCheckStore`、`AlertMessage`、`TelegramNotifierService` |
 | 交易時段、休市日、喚醒 | `schedule`：`MarketHoursService`、`MarketCalendar`、`KeepAliveService`、`DailyIngestionScheduler`；`api/HealthController` |
 | 長時間工作的互斥 | `job`：`ExclusiveJob`、`JobLockStore`（資料庫鎖加心跳；1 篩選、2 調整、3 試算資料） |
-| 我的策略的試算資料（007-1，進行中） | `mystrategy`：`StrategyDataService`（每日選股發布後）、`CorporateEventSync`、`TotalReturnIndexSync`、`AdjustmentFactors`、快照 `DailySnapshot`／`SnapshotCalculator`／`SnapshotStore`（尚未接進背景工作）；來源在 `market/EventReportClient` |
+| 我的策略（007-1，進行中） | `mystrategy`：資料 `StrategyDataService`（每日選股發布後補事件、報酬指數、快照 `SnapshotBuilder`）；試算 `TrialInput`→`TrialEngine`→`TrialSummary`；API `TrialService`（單執行緒排隊、記憶體結果、次數限制、每日選股開始時 `yieldToScreener`）、`TrialData`（壓縮快照放記憶體＋暫存檔，閒置 10 分鐘釋放）；來源在 `market/EventReportClient` |
 
 API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
 

@@ -41,6 +41,11 @@ public final class TrialInput {
         return parseStrategy(root.get("strategy"), "strategy.", principal);
     }
 
+    /** 使用者送來的策略內容，原樣放回試算結果。先呼叫 {@link #parseTrial} 檢查過。 */
+    public static Object rawStrategy(String body) {
+        return JSON.convertValue(read(body).get("strategy"), java.util.LinkedHashMap.class);
+    }
+
     static JsonNode read(String body) {
         if (body == null || body.isBlank()) {
             throw new InvalidParameterException(null, "缺少要求內容");

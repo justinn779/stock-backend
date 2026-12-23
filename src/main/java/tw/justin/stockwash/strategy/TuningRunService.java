@@ -46,13 +46,14 @@ public class TuningRunService {
     private final ScreenerProperties screener;
     private final MarketHttpClient marketHttp;
     private final JobLockStore locks;
+    private final tw.justin.stockwash.mystrategy.TrialService trials;
     private final Clock clock;
     private final ExclusiveJob exclusive;
     private volatile Long currentRun;
 
     public TuningRunService(TuningJob job, TuningRunStore runs, StrategyStore strategies,
             StrategyProperties properties, ScreenerProperties screener, MarketHttpClient marketHttp,
-            JobLockStore locks, Clock clock) {
+            JobLockStore locks, Clock clock, tw.justin.stockwash.mystrategy.TrialService trials) {
         if (properties.tuningSettings().requiredDays() > screener.retentionDays()) {
             throw new IllegalArgumentException("回測需要的歷史超過保留天數 " + screener.retentionDays());
         }
@@ -63,6 +64,7 @@ public class TuningRunService {
         this.screener = screener;
         this.marketHttp = marketHttp;
         this.locks = locks;
+        this.trials = trials;
         this.clock = clock;
         this.exclusive = new ExclusiveJob("strategy-tuning", JobLockStore.TUNING, locks, screener.staleAfter());
     }
@@ -99,6 +101,7 @@ public class TuningRunService {
             return new Trigger(done.get(), false);
         }
         TuningRunStore.Run run = runs.create(dataDate, active.version(), properties.tuningSettings(), now);
+        trials.yieldToScreener();
         session.launch(run.id(), () -> execute(run, active, session));
         return new Trigger(run, true);
     }

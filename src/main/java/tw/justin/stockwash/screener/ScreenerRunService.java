@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import tw.justin.stockwash.job.ExclusiveJob;
 import tw.justin.stockwash.mystrategy.StrategyDataService;
+import tw.justin.stockwash.mystrategy.TrialService;
 import tw.justin.stockwash.job.JobLockStore;
 import tw.justin.stockwash.market.MarketHttpClient;
 import tw.justin.stockwash.market.TwDates;
@@ -37,11 +38,13 @@ public class ScreenerRunService {
     private final Clock clock;
     private final ExclusiveJob exclusive;
     private final StrategyDataService strategyData;
+    private final TrialService trials;
 
     public ScreenerRunService(ScreenerJob job, ScreenerRunStore runStore, ScreenerStore store,
             ScreenerProperties properties, MarketHttpClient marketHttp, JobLockStore locks, Clock clock,
-            StrategyDataService strategyData) {
+            StrategyDataService strategyData, TrialService trials) {
         this.strategyData = strategyData;
+        this.trials = trials;
         this.job = job;
         this.runStore = runStore;
         this.store = store;
@@ -67,6 +70,7 @@ public class ScreenerRunService {
             return new Trigger(last.get(), false);
         }
         ScreenerRunStore.Run run = runStore.create(dataDate, Instant.now(clock));
+        trials.yieldToScreener();
         session.launch(run.id(), () -> execute(run, session));
         return new Trigger(run, true);
     }

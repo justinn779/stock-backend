@@ -62,6 +62,22 @@ public class TotalReturnIndexSync {
         }, cancelled);
     }
 
+    /** 最新一天的指數日期。 */
+    public java.util.Optional<LocalDate> latest() {
+        return java.util.Optional.ofNullable(jdbc.queryForObject(
+                "SELECT MAX(trade_date) FROM index_price_history WHERE index_code = ?", LocalDate.class, INDEX_CODE));
+    }
+
+    /** 依日期的收盤指數，兩端都含。 */
+    public java.util.Map<LocalDate, BigDecimal> between(LocalDate from, LocalDate to) {
+        java.util.Map<LocalDate, BigDecimal> result = new java.util.HashMap<>();
+        jdbc.query("SELECT trade_date, close_price FROM index_price_history WHERE index_code = ? "
+                + "AND trade_date BETWEEN ? AND ?", rs -> {
+                    result.put(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2));
+                }, INDEX_CODE, from, to);
+        return result;
+    }
+
     /** 已有資料日（含）的指數。 */
     public boolean isCurrent(LocalDate dataDate) {
         LocalDate latest = jdbc.queryForObject("SELECT MAX(trade_date) FROM index_price_history WHERE index_code = ?",
