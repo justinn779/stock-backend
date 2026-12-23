@@ -63,6 +63,27 @@ public class SnapshotStore {
         return snapshots;
     }
 
+    /** 不解開，直接取壓縮後的位元組（試算時保留在記憶體約 13 MB，一天一天解開）。由舊到新。 */
+    public List<byte[]> loadPayloads(LocalDate from, LocalDate to) {
+        List<byte[]> payloads = new ArrayList<>();
+        long[] bytes = new long[1];
+        jdbc.query("SELECT payload FROM strategy_snapshot WHERE format_version = ? AND snapshot_date BETWEEN ? AND ? "
+                + "ORDER BY snapshot_date", rs -> {
+                    byte[] payload = rs.getBytes(1);
+                    bytes[0] += payload.length;
+                    payloads.add(payload);
+                }, DailySnapshot.FORMAT_VERSION, from, to);
+        log.info("讀取快照 {}～{}：{} 天、{} 位元組", from, to, payloads.size(), bytes[0]);
+        return payloads;
+    }
+
+    /** 最近 count 個目前格式的快照日期，由新到舊。 */
+    public List<LocalDate> latestDates(LocalDate upTo, int count) {
+        return jdbc.queryForList("SELECT snapshot_date FROM strategy_snapshot WHERE format_version = ? "
+                + "AND snapshot_date <= ? ORDER BY snapshot_date DESC LIMIT ?", LocalDate.class,
+                DailySnapshot.FORMAT_VERSION, upTo, count);
+    }
+
     /** 只留最近 {@link #RETENTION_DAYS} 個快照。 */
     public int prune() {
         List<LocalDate> dates = jdbc.queryForList(

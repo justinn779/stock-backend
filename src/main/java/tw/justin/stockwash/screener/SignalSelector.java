@@ -40,6 +40,12 @@ public final class SignalSelector {
      * @param threshold 策略的進榜門檻，短期分數要大於它（偏空是小於它的負值）
      */
     public static <T extends Ranked> List<T> select(Direction direction, List<T> candidates, BigDecimal threshold) {
+        return select(direction, candidates, threshold, MAX_PER_DIRECTION);
+    }
+
+    /** 同上，最多 {@code limit} 檔（007 我的策略可以設定 1～10）。 */
+    public static <T extends Ranked> List<T> select(Direction direction, List<T> candidates, BigDecimal threshold,
+            int limit) {
         Comparator<T> byScore = Comparator.<T, BigDecimal>comparing(Ranked::shortScore)
                 .thenComparing(Ranked::midScore)
                 .thenComparing(Ranked::institutionalRatio);
@@ -47,7 +53,7 @@ public final class SignalSelector {
             byScore = byScore.reversed();
         }
         return candidates.stream().filter(c -> passes(direction, c.shortScore(), threshold))
-                .sorted(byScore.thenComparing(Ranked::code)).limit(MAX_PER_DIRECTION).toList();
+                .sorted(byScore.thenComparing(Ranked::code)).limit(limit).toList();
     }
 
     public static boolean passes(Direction direction, BigDecimal shortScore, BigDecimal threshold) {
