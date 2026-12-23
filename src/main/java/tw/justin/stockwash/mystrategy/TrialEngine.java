@@ -184,6 +184,21 @@ public final class TrialEngine {
         return new TrialEngine(days, factors, benchmark, costPct, spec).simulate(cancelled);
     }
 
+    /** 某一天選出的一檔（007-3 今天的選股用）。 */
+    public record Selected(Direction direction, int rank, DailySnapshot.Stock stock, BigDecimal shortScore) {
+    }
+
+    /**
+     * 只用一天的快照選股，和試算每天晚上的選股是同一段程式（back.md BE11）。
+     * 順序是偏多第 1 名、偏空第 1 名、偏多第 2 名……。
+     */
+    public static List<Selected> selectOn(DailySnapshot day, AdjustmentFactors factors, TrialSpec spec) {
+        TrialEngine engine = new TrialEngine(TrialDays.of(List.of(day)), factors, Map.of(), BigDecimal.ZERO, spec);
+        engine.load(0);
+        return engine.select(0).stream().map(p -> new Selected(p.direction(), p.rank(), p.stock(), p.shortScore()))
+                .toList();
+    }
+
     private Outcome simulate(BooleanSupplier cancelled) {
         cash = spec.principal();
         List<DailyValue> daily = new ArrayList<>();
