@@ -18,7 +18,7 @@ import tw.justin.stockwash.api.ApiParams;
 import tw.justin.stockwash.screener.ScreenerDtos;
 import tw.justin.stockwash.screener.ScreenerProperties;
 
-/** 我的策略（api.md v3）：007-1 的試算與快照觸發。 */
+/** 我的策略（api.md v3）：試算、快照觸發（007-1）與條件清單（007-2）。 */
 @RestController
 @RequestMapping("/api/my-strategy")
 public class MyStrategyController {
@@ -41,6 +41,11 @@ public class MyStrategyController {
         this.data = data;
         this.screener = screener;
         this.trials = trials;
+    }
+
+    @GetMapping("/options")
+    public TrialOptions.Options options() {
+        return TrialOptions.options();
     }
 
     @PostMapping("/trials")
