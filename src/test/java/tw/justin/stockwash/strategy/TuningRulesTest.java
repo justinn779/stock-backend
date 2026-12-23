@@ -129,20 +129,20 @@ class TuningRulesTest {
         assertThat(changes(StrategyParams.V1, StrategyParams.V1)).containsExactly("RSI 權重 2 → 1", "RSI 權重 2 → 3",
                 "MACD 權重 2 → 1", "MACD 權重 2 → 3", "MA5 權重 2 → 1", "MA5 權重 2 → 3",
                 "技術面權重 0.50 → 0.40（籌碼面 0.30 → 0.40）", "技術面權重 0.50 → 0.60（籌碼面 0.30 → 0.20）",
-                "進榜門檻 0.30 → 0.25", "進榜門檻 0.30 → 0.35");
+                "入選最低分數 0.30 → 0.25", "入選最低分數 0.30 → 0.35");
     }
 
     @Test
     void candidatesStayInRangeAndSkipExistingVersions() {
         assertThat(changes(params(0, 4, 2, "0.70", "0.25"))).containsExactly("RSI 權重 0 → 1", "MACD 權重 4 → 3",
                 "MA5 權重 2 → 1", "MA5 權重 2 → 3", "技術面權重 0.70 → 0.60（籌碼面 0.10 → 0.20）",
-                "進榜門檻 0.25 → 0.30");
+                "入選最低分數 0.25 → 0.30");
         assertThat(changes(params(1, 0, 0, "0.20", "0.45"))).as("三個權重不能全部是 0；(2,0,0) 和 (1,0,0) 相同")
                 .containsExactly("MACD 權重 0 → 1", "MA5 權重 0 → 1", "技術面權重 0.20 → 0.30（籌碼面 0.60 → 0.50）",
-                        "進榜門檻 0.45 → 0.40");
+                        "入選最低分數 0.45 → 0.40");
         // 剛退回的版本，以及三個權重同比例的版本，都不能再被換上
         assertThat(changes(StrategyParams.V1, params(2, 3, 2, "0.50", "0.30"), params(1, 1, 1, "0.50", "0.35")))
-                .hasSize(8).doesNotContain("MACD 權重 2 → 3", "進榜門檻 0.30 → 0.35");
+                .hasSize(8).doesNotContain("MACD 權重 2 → 3", "入選最低分數 0.30 → 0.35");
     }
 
     // ---------------------------------------------------------------- 單筆結果 ----

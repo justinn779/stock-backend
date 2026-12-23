@@ -146,7 +146,7 @@ public class TuningRunStore {
                         rs.getBigDecimal("cost_pct")),
                 decision == null ? null : Decision.valueOf(decision), rs.getString("adopted_version"),
                 rs.getInt("candidates_tested"), hasCandidate ? StrategyStore.toParams(rs, "candidate_") : null,
-                rs.getString("candidate_change"), rs.getString("message"), StrategyStore.instant(rs, "started_at"),
+                StrategyTexts.renameLegacy(rs.getString("candidate_change")), rs.getString("message"), StrategyStore.instant(rs, "started_at"),
                 StrategyStore.instant(rs, "finished_at"));
     }
 

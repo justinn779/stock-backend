@@ -27,13 +27,13 @@ final class StrategyTexts {
         return "【選股策略更換】" + previous.version() + " → " + version + "\n"
                 + "調整：" + candidate.changeSummary() + "\n\n"
                 + "驗證期 " + after.from() + "～" + after.to() + "（" + previous.version() + " → " + version + "）\n"
-                + "成功率：" + percent(before.successRate()) + " → " + percent(after.successRate()) + "\n"
+                + "回測成功率：" + percent(before.successRate()) + " → " + percent(after.successRate()) + "\n"
                 + "扣除成本後平均報酬：" + percent(before.avgNetReturnPct()) + " → " + percent(after.avgNetReturnPct())
                 + "\n"
                 + "最大回撤：" + percent(before.maxDrawdownPct()) + " → " + percent(after.maxDrawdownPct()) + "\n"
                 + "筆數：" + before.trades() + " → " + after.trades() + "\n"
                 + "對照組成功率：" + percent(before.controlSuccessRate()) + " → " + percent(after.controlSuccessRate())
-                + "\n\n下一份清單開始使用 " + version + "。可以在網頁的「策略」分頁退回，或關閉自動更換。\n\n"
+                + "\n\n下一份清單開始使用 " + version + "。可以在網頁的「每日選股 → 選股策略」退回，或關閉自動更換。\n\n"
                 + ScreenerTexts.DISCLAIMER;
     }
 
@@ -46,6 +46,11 @@ final class StrategyTexts {
                 + "選出的股票：" + percent(live.dailyHitRate()) + "\n"
                 + "對照組：" + percent(live.controlHitRate()) + "\n\n"
                 + "下一份清單開始使用 " + to.version() + "。\n\n" + ScreenerTexts.DISCLAIMER;
+    }
+
+    /** 005 改名前存進資料庫的調整說明，讀出時換成新名稱。 */
+    static String renameLegacy(String text) {
+        return text == null ? null : text.replace("進榜門檻", CandidateGenerator.THRESHOLD_LABEL);
     }
 
     private static String percent(BigDecimal value) {
