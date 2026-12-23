@@ -75,6 +75,27 @@ public final class ScoreFormula {
         return average(snapshot.trendSignal(), snapshot.ma20Signal(), snapshot.bollingerSignal());
     }
 
+    /** 長期：MA20 較 60 個交易日前的斜率，加上近期區間的位階（高於 80% 為 −1、低於 20% 為 1）。 */
+    public static int longSlope(TechnicalSnapshot snapshot) {
+        return Double.isNaN(snapshot.ma20Before60Days()) ? TechnicalSnapshot.NONE
+                : snapshot.ma20() > snapshot.ma20Before60Days() ? 1 : -1;
+    }
+
+    /** @return 位階 0～1，區間為 0 時是 NaN */
+    public static double longPosition(TechnicalSnapshot snapshot) {
+        double range = snapshot.maxClose() - snapshot.minClose();
+        return range > 0 ? (snapshot.close() - snapshot.minClose()) / range : Double.NaN;
+    }
+
+    public static int longLevel(TechnicalSnapshot snapshot) {
+        double position = longPosition(snapshot);
+        return Double.isNaN(position) ? TechnicalSnapshot.NONE : position > 0.8 ? -1 : position < 0.2 ? 1 : 0;
+    }
+
+    public static double longTechnical(TechnicalSnapshot snapshot) {
+        return average(longSlope(snapshot), longLevel(snapshot));
+    }
+
     // ---------------------------------------------------------------- 籌碼面 ----
 
     /** 最新一筆三大法人合計的方向，沒有資料是 0。 */
