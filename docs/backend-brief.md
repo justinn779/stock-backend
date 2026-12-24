@@ -42,7 +42,7 @@ API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
 | 每 30 秒 | 盤中檢查：盤中的市場先抓報價再判斷 |
 | 每 60 秒 | Telegram `getUpdates` 輪詢，處理 `/start` 訂閱 |
 | 每天 05:20 | 從證交所 OpenAPI 更新台股休市日 |
-| 每 10 分鐘 | 自我喚醒（呼叫公開網址的 `/api/health/wake`） |
+| 每 10 分鐘 | 自我喚醒（呼叫公開網址的 `/api/health/wake`；用自己的計時執行緒，不走 `@Scheduled`） |
 
 GitHub Actions 負責的排程（都在 `.github/workflows/`）：
 
@@ -105,7 +105,7 @@ GitHub Actions 負責的排程（都在 `.github/workflows/`）：
 - **資源很少**（512MB、0.1 CPU）：
   - 長時間的工作（篩選、回測、補歷史）要放背景，並用 `ExclusiveJob` 互斥。
   - 不要一次把大量資料載入記憶體。
-  - Spring 的 `@Scheduled` 只有一個執行緒：排程方法只把工作交給自己的執行緒就返回（參考 `SmartOrderSchedulerService`、`KeepAliveService`），不能在上面等網路。
+  - Spring 的 `@Scheduled` 只有一個執行緒：排程方法只把工作交給自己的執行緒就返回（參考 `SmartOrderSchedulerService`），不能在上面等網路。`DailyIngestionScheduler` 仍是同步的，跑的時候其他 `@Scheduled` 都會等；自我喚醒因此改用自己的計時執行緒（2026-12-24 美股日資料擋住喚醒，Render 休眠）。
 - **美國主機連台灣來源**：
   - 回應跨洲傳輸比較慢，背景工作的讀取逾時要放寬（`cookieBuilder` 可以指定）。
   - 證交所會擋太密集的請求，要保留請求間隔。
