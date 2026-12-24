@@ -42,11 +42,12 @@ API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
 | 每 30 秒 | 盤中檢查：盤中的市場先抓報價再判斷 |
 | 每 60 秒 | Telegram `getUpdates` 輪詢，處理 `/start` 訂閱 |
 | 每天 05:20 | 從證交所 OpenAPI 更新台股休市日 |
+| 週一～五 22:10、22:50、23:40／週二～六 06:40 | 每日篩選自動觸發（`ScreenerSelfScheduler`，06:40 是最後一次機會；`stockwash.screener.self-schedule`，預設跟著 `scheduler.enabled`，測試一律關） |
 | 每 10 分鐘 | 自我喚醒（呼叫公開網址的 `/api/health/wake`；用自己的計時執行緒，不走 `@Scheduled`） |
 
 GitHub Actions 負責的排程（都在 `.github/workflows/`）：
 
-- `daily-screener.yml`：每日篩選，用 Bearer 憑證呼叫 `POST /api/screener/runs`，再等它完成。
+- `daily-screener.yml`：每日篩選的備援（GitHub 常延後數小時，主要靠後端自己觸發），用 Bearer 憑證呼叫 `POST /api/screener/runs`，再等它完成。兩邊同時觸發會沿用同一筆。
 - `weekly-tuning.yml`：每週調整。
 - `wake-backend.yml`：開盤前喚醒，台北週一～五 08:40、21:10、22:10。
 
