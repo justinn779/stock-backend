@@ -95,7 +95,8 @@ public final class TrialOptions {
         return list;
     }
 
-    private static Indicator indicator(ConditionKey key) {
+    /** 給 {@link TrialInput} 檢查條件數值的範圍，和 {@code GET /options} 的 indicators 用同一份。 */
+    static Indicator indicator(ConditionKey key) {
         String g = key.group().name();
         return switch (key) {
             case CHIP_INSTITUTIONAL_NET -> new Indicator(key.name(), g, "三大法人買賣超", "股",

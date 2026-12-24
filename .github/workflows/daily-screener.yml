@@ -1,4 +1,5 @@
 # 每日全市場訊號篩選（需求 003）：喚醒後端、觸發，並等到結束。
+# 後端自己也會在 22:10、22:50、23:40、06:40 觸發（ScreenerSelfScheduler），這裡是備援；同時觸發會沿用同一筆。
 # 合併到 main 後排程才會生效。憑證是 GitHub Secret SCREENER_TRIGGER_TOKEN，
 # 和 Render 的 STOCKWASH_SCREENER_TRIGGER_TOKEN 相同。
 name: 每日訊號篩選
