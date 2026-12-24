@@ -7,8 +7,9 @@ set -euo pipefail
 case "${1:-}" in
   screener) path=/api/screener/runs ;;
   tuning) path=/api/strategy/tuning-runs ;;
+  snapshot) path=/api/my-strategy/snapshot-runs ;;
   *)
-    echo "用法：run-job.sh screener|tuning" >&2
+    echo "用法：run-job.sh screener|tuning|snapshot" >&2
     exit 2
     ;;
 esac
