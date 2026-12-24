@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +54,11 @@ public class StrategyDataService {
     private final Clock clock;
     private final boolean enabled;
     private final ExclusiveJob exclusive;
+    /**
+     * 手動觸發要的是「補齊」。觸發時如果自動的那次（晚上只算最新一天）正在跑，會沿用那一筆，
+     * 所以記下來，讓那次算完最新一天後接著補齊（QA 007-1 觀察①）。
+     */
+    private final AtomicBoolean bulkWanted = new AtomicBoolean();
     private final ExecutorService starter = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "strategy-data-starter");
         t.setDaemon(true);
@@ -108,11 +114,15 @@ public class StrategyDataService {
     }
 
     Trigger start(LocalDate dataDate, boolean bulk) {
+        if (bulk) {
+            bulkWanted.set(true);
+        }
         return exclusive.start(session -> {
             runs.closeInterrupted(clock.instant());
             if (snapshots.missingDays(dataDate).isEmpty() && events.isCurrent(dataDate) && index.isCurrent(dataDate)) {
+                bulkWanted.set(false);
                 return new Trigger(runs.create(dataDate, SnapshotRunStore.Status.COMPLETED, "不需要執行",
-                        "快照、公司事件與報酬指數都已是最新", clock.instant()), false);
+                        "快照、公司事件與報酬指數都已是最新" + shortage(dataDate), clock.instant()), false);
             }
             SnapshotRunStore.Run run = runs.create(dataDate, SnapshotRunStore.Status.RUNNING, "開始", null,
                     clock.instant());
@@ -164,8 +174,14 @@ public class StrategyDataService {
                 problems.add("報酬指數：" + e.getMessage());
             }
             runs.step(run.id(), "快照");
-            SnapshotBuilder.Result result = snapshots.buildMissing(dataDate, bulk ? Integer.MAX_VALUE : 1, cancelled);
-            String summary = "快照算好 " + result.built() + " 天，還缺 " + result.missing() + " 天";
+            boolean all = bulkWanted.getAndSet(false) || bulk;
+            SnapshotBuilder.Result result = snapshots.buildMissing(dataDate, all ? Integer.MAX_VALUE : 1, cancelled);
+            if (!all && bulkWanted.getAndSet(false) && !cancelled.getAsBoolean()) {
+                // 算最新一天的時候有人手動要補齊
+                SnapshotBuilder.Result rest = snapshots.buildMissing(dataDate, Integer.MAX_VALUE, cancelled);
+                result = new SnapshotBuilder.Result(result.built() + rest.built(), rest.missing());
+            }
+            String summary = "快照算好 " + result.built() + " 天，還缺 " + result.missing() + " 天" + shortage(dataDate);
             SnapshotRunStore.Status status = cancelled.getAsBoolean() ? SnapshotRunStore.Status.INTERRUPTED
                     : problems.isEmpty() ? SnapshotRunStore.Status.COMPLETED : SnapshotRunStore.Status.FAILED;
             String message = problems.isEmpty() ? summary : summary + "；" + String.join("；", problems);
@@ -184,6 +200,13 @@ public class StrategyDataService {
             log.error("試算資料更新失敗（執行編號 {}）", run.id(), e);
             runs.finish(run.id(), SnapshotRunStore.Status.FAILED, e.toString(), clock.instant());
         }
+    }
+
+    /** 日線歷史不夠 251 個交易日時，「還缺 0 天」會誤導：說明可用的只有幾天，要先補日線歷史。 */
+    private String shortage(LocalDate dataDate) {
+        int needed = snapshots.snapshotDays();
+        int available = snapshots.targetDays(dataDate).size();
+        return available < needed ? "；可用交易日只有 " + available + " 天，不足 " + needed + " 天，要先補日線歷史" : "";
     }
 
     private static void rethrowIfLockLost(Throwable e) {

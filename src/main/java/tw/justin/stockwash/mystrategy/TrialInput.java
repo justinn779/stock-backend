@@ -114,7 +114,7 @@ public final class TrialInput {
             }
             TrialSpec.Operator op = TrialSpec.Operator.valueOf(option(item, "operator",
                     Set.of("GT", "GTE", "LT", "LTE"), ip));
-            list.add(new TrialSpec.Condition(key, op, number(item, "value", ip)));
+            list.add(new TrialSpec.Condition(key, op, conditionValue(item, key, ip)));
         }
 
         JsonNode exit = object(s.get("exit"), p + "exit");
@@ -252,6 +252,24 @@ public final class TrialInput {
             throw new InvalidParameterException(p + name, "「" + FieldLabels.name(p + name) + "」必須是數字");
         }
         return v.decimalValue();
+    }
+
+    /** 條件數值：範圍和 {@code GET /options} 的 indicators 一致；沒有上下限的指標不檢查。 */
+    private static BigDecimal conditionValue(JsonNode item, ConditionKey key, String ip) {
+        BigDecimal v = number(item, "value", ip);
+        TrialOptions.Indicator indicator = TrialOptions.indicator(key);
+        BigDecimal min = indicator.min();
+        BigDecimal max = indicator.max();
+        if ((min != null && v.compareTo(min) < 0) || (max != null && v.compareTo(max) > 0)) {
+            String unit = indicator.unit() == null ? "" : " " + indicator.unit();
+            String range = min != null && max != null ? "要在 " + plain(min) + "～" + plain(max) + unit + " 之間"
+                    : min != null ? "至少 " + plain(min) + unit : "最多 " + plain(max) + unit;
+            String prefix = FieldLabels.name(ip + "value");
+            String which = prefix.endsWith("的數值") ? prefix.substring(0, prefix.length() - 3) : prefix;
+            throw new InvalidParameterException(ip + "value", which + "「" + indicator.label() + "」的數值" + range
+                    + "，目前是 " + v.toPlainString());
+        }
+        return v;
     }
 
     /** min～max，間隔 0.05。 */
