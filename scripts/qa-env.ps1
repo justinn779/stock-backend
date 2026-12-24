@@ -24,7 +24,7 @@ $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 $compose = Join-Path $root "docker-compose.qa.yml"
 $fixturesCompose = Join-Path $root "docker-compose.qa.fixtures.yml"
-$statePath = Join-Path $root "dist\.qa-env.json" # 記住固定資料模式的設定，-Action time 會用到
+$statePath = Join-Path $root "dist/.qa-env.json" # 記住固定資料模式的設定，-Action time 會用到
 $url = "http://localhost:18080"
 # 固定資料模式可以用這些環境變數調整設定。up 時記下來，time 重啟後繼續使用；time 時另外設定的優先
 $settingNames = @(
@@ -98,7 +98,7 @@ if ($Action -eq "time") {
 
 if (-not $Id -or -not $Sha256) { Stop-WithError "up 需要 -Id 和 -Sha256" }
 if ([bool]$Fixtures -ne [bool]$Now) { Stop-WithError "-Fixtures 和 -Now 要一起使用" }
-$dir = Join-Path $root "dist\$Id"
+$dir = Join-Path $root "dist/$Id"
 $jar = Join-Path $dir "app.jar"
 if (-not (Test-Path $jar)) { Stop-WithError "找不到 $jar，請 Back 先執行 package.ps1 -Stage jar" }
 $actual = (Get-FileHash $jar -Algorithm SHA256).Hash
