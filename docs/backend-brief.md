@@ -38,9 +38,10 @@ API 合約以 `stock-spec/api.md` 為準，改 API 前先問 SA。
 | 週一～五 15:15／週二～六 06:45 | 條件通知收盤判斷 |
 | 每 30 秒／60 秒 | 盤中檢查／Telegram 輪詢 |
 | 每天 05:20 | 更新台股休市日 |
+| 週一～五 22:10、22:50、23:40／週二～六 06:40 | 每日篩選自動觸發（`ScreenerSelfScheduler`，06:40 是最後一次機會；開關 `stockwash.screener.self-schedule`，預設跟著 `scheduler.enabled`，測試一律關） |
 | 每 10 分鐘 | 自我喚醒（自己的計時執行緒，不走 `@Scheduled`） |
 
-GitHub Actions（`.github/workflows/`）：`daily-screener.yml`（`POST /api/screener/runs` 並等完成）、`weekly-tuning.yml`、`strategy-snapshot.yml`（補策略快照）、`wake-backend.yml`，共用 `.github/scripts/run-job.sh`。`deploy-backend.yml` 是部署，agent 不能觸發。
+GitHub Actions（`.github/workflows/`）：`daily-screener.yml`（每日篩選的備援，GitHub 常延後數小時；`POST /api/screener/runs` 並等完成，和後端同時觸發會沿用同一筆）、`weekly-tuning.yml`、`strategy-snapshot.yml`（補策略快照）、`wake-backend.yml`，共用 `.github/scripts/run-job.sh`。`deploy-backend.yml` 是部署，agent 不能觸發。
 
 ## 3. 資料表與 migration
 

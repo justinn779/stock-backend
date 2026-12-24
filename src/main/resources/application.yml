@@ -65,6 +65,8 @@ stockwash:
     retention-days: 430
     # 超過這個時間沒有心跳，就視為中斷、可以接手
     stale-after: ${STOCKWASH_SCREENER_STALE_AFTER:10m}
+    # 後端自己在 22:10、22:50、23:40、隔天 06:40 觸發（GitHub 排程當備援）。沒設定就跟著 scheduler.enabled，QA 是關的
+    self-schedule: ${STOCKWASH_SCREENER_SELF_SCHEDULE:${STOCKWASH_SCHEDULER_ENABLED:true}}
   # 回測與每週調整（需求 004）。正式環境一律用預設值，較小的數字只給 QA
   # 007 我的策略：每日選股發布後更新除權息與報酬指數。QA 的固定資料模式沒有這些來源時可以關掉
   my-strategy:
