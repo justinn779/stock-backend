@@ -67,6 +67,11 @@ public class SnapshotBuilder {
         this.snapshotDays = properties.trialDays() + 1;
     }
 
+    /** 要湊滿幾天的快照（試算天數 + 1）。 */
+    public int snapshotDays() {
+        return snapshotDays;
+    }
+
     /** 由舊到新，最後一天是資料日。 */
     public List<LocalDate> targetDays(LocalDate dataDate) {
         List<LocalDate> days = new ArrayList<>(marketData.tradingDays(dataDate, snapshotDays));

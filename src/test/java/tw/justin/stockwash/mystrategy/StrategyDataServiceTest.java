@@ -90,6 +90,60 @@ class StrategyDataServiceTest {
         service.shutdown();
     }
 
+    /** 日線只有 183 天時，「還缺 0 天」要說明可用交易日不足 251 天。 */
+    @Test
+    void explainsWhenTradingDaysAreShort() {
+        StrategyDataService service = service("2026-12-19T10:00", true);
+        when(snapshots.snapshotDays()).thenReturn(251);
+        when(snapshots.targetDays(DAY)).thenReturn(java.util.Collections.nCopies(183, DAY));
+        when(snapshots.buildMissing(any(), anyInt(), any())).thenReturn(new SnapshotBuilder.Result(0, 0));
+        service.start(DAY, true);
+        verify(runs, timeout(5000)).finish(eq(7L), eq(SnapshotRunStore.Status.COMPLETED),
+                eq("快照算好 0 天，還缺 0 天；可用交易日只有 183 天，不足 251 天，要先補日線歷史"), any());
+        service.shutdown();
+    }
+
+    /** 歷史夠的時候不多說明。 */
+    @Test
+    void noShortageNoteWhenHistoryIsEnough() {
+        StrategyDataService service = service("2026-12-19T10:00", true);
+        when(snapshots.snapshotDays()).thenReturn(251);
+        when(snapshots.targetDays(DAY)).thenReturn(java.util.Collections.nCopies(251, DAY));
+        service.start(DAY, true);
+        verify(runs, timeout(5000)).finish(eq(7L), eq(SnapshotRunStore.Status.COMPLETED), eq("快照算好 1 天，還缺 0 天"),
+                any());
+        service.shutdown();
+    }
+
+    /** 晚上自動的那次只算最新一天；這時手動觸發會沿用那一筆，但要接著補齊，不能只算最新一天（QA 007-1 觀察①）。 */
+    @Test
+    void manualTriggerDuringNightRunStillBuildsEverything() throws Exception {
+        StrategyDataService service = service("2026-12-18T22:00", true);
+        java.util.concurrent.CountDownLatch building = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(snapshots.buildMissing(eq(DAY), eq(1), any())).thenAnswer(inv -> {
+            building.countDown();
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return new SnapshotBuilder.Result(1, 182);
+        });
+        when(snapshots.buildMissing(eq(DAY), eq(Integer.MAX_VALUE), any())).thenReturn(new SnapshotBuilder.Result(182, 0));
+        service.afterScreenerPublished(DAY);
+        assertThat(building.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        // 自動的那次拿著鎖：手動觸發沿用它
+        when(locks.tryLock(eq(JobLockStore.SNAPSHOT), any(), any())).thenReturn(false);
+        when(locks.runningId(JobLockStore.SNAPSHOT)).thenReturn(java.util.OptionalLong.of(7));
+        when(runs.find(7)).thenReturn(java.util.Optional.of(new SnapshotRunStore.Run(7, DAY,
+                SnapshotRunStore.Status.RUNNING, "快照", null, Instant.EPOCH, null)));
+        StrategyDataService.Trigger reused = service.start(DAY, true);
+        assertThat(reused.active()).isTrue();
+        assertThat(reused.run().id()).isEqualTo(7L);
+        release.countDown();
+        verify(runs, timeout(5000)).finish(eq(7L), eq(SnapshotRunStore.Status.COMPLETED), eq("快照算好 183 天，還缺 0 天"),
+                any());
+        verify(snapshots).buildMissing(eq(DAY), eq(Integer.MAX_VALUE), any());
+        service.shutdown();
+    }
+
     @Test
     void disabledDoesNothing() throws InterruptedException {
         StrategyDataService service = service("2026-12-19T10:00", false);
