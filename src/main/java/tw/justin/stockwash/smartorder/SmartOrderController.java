@@ -38,13 +38,15 @@ public class SmartOrderController {
     private final SmartOrderSchedulerService scheduler;
     private final RuleCheckStore checks;
     private final QuoteService quotes;
+    private final RuleHistoryBackfill history;
 
     public SmartOrderController(SmartOrderRuleRepository smartOrderRuleRepository,
             SmartOrderTriggerLogRepository smartOrderTriggerLogRepository,
             TelegramSubscriptionRepository telegramSubscriptionRepository,
             TelegramNotifierService telegramNotifierService, SmartOrderSchedulerService scheduler,
-            RuleCheckStore checks, QuoteService quotes) {
+            RuleCheckStore checks, QuoteService quotes, RuleHistoryBackfill history) {
         this.quotes = quotes;
+        this.history = history;
         this.scheduler = scheduler;
         this.checks = checks;
         this.smartOrderRuleRepository = smartOrderRuleRepository;
@@ -94,10 +96,11 @@ public class SmartOrderController {
         return ResponseEntity.ok(dto(fetchQuote(smartOrderRuleRepository.save(rule))));
     }
 
-    /** 啟用中的個股規則：立刻在背景抓那一檔的報價，不等它。 */
+    /** 啟用中的個股規則：立刻在背景抓那一檔的報價，還沒有歷史日線就補（008），都不等它。 */
     private SmartOrderRule fetchQuote(SmartOrderRule rule) {
         if (rule.isActive() && "STOCK".equalsIgnoreCase(rule.getScope()) && rule.getCode() != null) {
             quotes.refreshNew(rule.getMarket(), rule.getCode());
+            history.onSaved(rule);
         }
         return rule;
     }

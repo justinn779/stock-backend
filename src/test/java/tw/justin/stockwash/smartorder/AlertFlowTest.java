@@ -81,6 +81,9 @@ class AlertFlowTest {
     private TelegramNotifierService telegram;
     @MockitoBean
     private Clock clock;
+    /** 008 的背景補歷史會連到真的證交所，這裡換掉；行為另外在 RuleSymbolFlowTest 測。 */
+    @MockitoBean
+    private RuleHistoryBackfill history;
 
     @Autowired
     private QuoteService quotes;
@@ -574,5 +577,35 @@ class AlertFlowTest {
         verify(fugle).fetch(org.mockito.ArgumentMatchers.eq(List.of("2454")), any());
         assertThat(quotes.view("TW", "2317").price()).isEqualByComparingTo("230");
         assertThat(quotes.view("TW", "2454").price()).isEqualByComparingTo("1500");
+        verify(history).onSaved(any());
+    }
+
+    /** 008 BE2：通知紀錄存當時的規則快照；規則刪除後仍查得到名稱與代號；舊紀錄是 null。 */
+    @Test
+    void triggerLogsKeepARuleSnapshot() throws Exception {
+        jdbc.update("""
+                INSERT INTO smart_order_trigger_log (rule_id, triggered_at, stage, matched_conditions_snapshot,
+                notify_status, created_at) VALUES (999, TIMESTAMP '2026-12-01 01:00:00', 'EOD', '[]', 'SENT',
+                TIMESTAMP '2026-12-01 01:00:00')""");
+        long id = rule("TW", "2454", "[]", price("GTE", "1"), 1);
+        now("2026-12-18T15:20");
+        smartOrders.runEod("TW");
+        now("2026-12-21T09:05");
+        reply(QuoteOrigin.FUGLE, "2454", "1500", taipei("2026-12-21T09:04:30"), "1480", MONDAY);
+        intraday();
+        messages(1);
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/api/smart-order/rules/" + id)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/smart-order/triggers")).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].ruleId").value(id))
+                .andExpect(jsonPath("$[0].notifyStatus").value("SENT"))
+                .andExpect(jsonPath("$[0].ruleName").value("測試"))
+                .andExpect(jsonPath("$[0].ruleScope").value("STOCK"))
+                .andExpect(jsonPath("$[0].ruleMarket").value("TW"))
+                .andExpect(jsonPath("$[0].ruleCode").value("2454"))
+                .andExpect(jsonPath("$[1].ruleId").value(999))
+                .andExpect(jsonPath("$[1].ruleName").isEmpty())
+                .andExpect(jsonPath("$[1].ruleCode").isEmpty());
     }
 }

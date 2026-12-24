@@ -42,6 +42,19 @@ public class SmartOrderTriggerLog {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** 008：觸發當時的規則快照。規則之後改名或刪除也不變；V22 之前的紀錄是 null。 */
+    @Column(name = "rule_name", length = 100)
+    private String ruleName;
+
+    @Column(name = "rule_scope", length = 10)
+    private String ruleScope;
+
+    @Column(name = "rule_market", length = 10)
+    private String ruleMarket;
+
+    @Column(name = "rule_code", length = 20)
+    private String ruleCode;
+
     protected SmartOrderTriggerLog() {
         // JPA
     }
@@ -55,6 +68,31 @@ public class SmartOrderTriggerLog {
         this.notifyStatus = notifyStatus;
         this.errorMessage = errorMessage;
         this.createdAt = createdAt;
+    }
+
+    /** 從規則複製名稱、範圍、市場、代號。 */
+    public SmartOrderTriggerLog withRule(SmartOrderRule rule) {
+        this.ruleName = rule.getName();
+        this.ruleScope = rule.getScope();
+        this.ruleMarket = rule.getMarket();
+        this.ruleCode = rule.getCode();
+        return this;
+    }
+
+    public String getRuleName() {
+        return ruleName;
+    }
+
+    public String getRuleScope() {
+        return ruleScope;
+    }
+
+    public String getRuleMarket() {
+        return ruleMarket;
+    }
+
+    public String getRuleCode() {
+        return ruleCode;
     }
 
     public Long getId() {

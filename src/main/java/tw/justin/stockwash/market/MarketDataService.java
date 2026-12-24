@@ -35,6 +35,7 @@ public class MarketDataService {
     private final MarketDataStore store;
     private final MacroIngestionService macroIngestionService;
     private final TrackedSymbolRepository trackedSymbolRepository;
+    private final FetchTargets targets;
     private final TransactionTemplate transaction;
     private final MarketLock lock;
     private final Clock clock;
@@ -49,7 +50,8 @@ public class MarketDataService {
 
     public MarketDataService(MarketDataClient client, MarketDataStore store,
             MacroIngestionService macroIngestionService, TrackedSymbolRepository trackedSymbolRepository,
-            TransactionTemplate transaction, MarketLock lock, Clock clock) {
+            TransactionTemplate transaction, MarketLock lock, Clock clock, FetchTargets targets) {
+        this.targets = targets;
         this.client = client;
         this.store = store;
         this.macroIngestionService = macroIngestionService;
@@ -59,12 +61,18 @@ public class MarketDataService {
         this.clock = clock;
     }
 
+    /** 自選股（網頁顯示用）。 */
     public List<String> trackedCodes() {
         return trackedSymbolRepository.findByMarketOrderByCodeAsc("TW").stream().map(TrackedSymbol::getCode).toList();
     }
 
+    /** 每天要抓資料的台股：自選股加上啟用中的個股規則（008）。 */
+    public List<String> fetchCodes() {
+        return targets.codes("TW");
+    }
+
     private Predicate<String> wanted() {
-        Set<String> tracked = new HashSet<>(trackedCodes());
+        Set<String> tracked = new HashSet<>(fetchCodes());
         return code -> TwCodes.isCommonStock(code) || tracked.contains(code);
     }
 
@@ -284,7 +292,7 @@ public class MarketDataService {
     }
 
     private void fillTrackedExtrasLocked(LocalDate date) {
-        List<String> extras = trackedCodes().stream().filter(code -> !TwCodes.isCommonStock(code)).toList();
+        List<String> extras = fetchCodes().stream().filter(code -> !TwCodes.isCommonStock(code)).toList();
         Set<String> existing = store.existingCodes("price_history", "trade_date", date, extras);
         Set<String> missing = extras.stream()
                 .filter(code -> !existing.contains(code) && attemptedExtras.add(date + " " + code))

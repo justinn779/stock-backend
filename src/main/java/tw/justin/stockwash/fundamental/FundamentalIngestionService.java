@@ -40,7 +40,7 @@ public class FundamentalIngestionService {
     }
 
     private void refresh() {
-        List<String> codes = marketData.trackedCodes();
+        List<String> codes = marketData.fetchCodes();
         if (codes.isEmpty()) {
             return;
         }

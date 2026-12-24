@@ -21,8 +21,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import tw.justin.stockwash.config.ExternalHttpClients;
-import tw.justin.stockwash.persistence.TrackedSymbol;
-import tw.justin.stockwash.persistence.TrackedSymbolRepository;
+import tw.justin.stockwash.market.FetchTargets;
 import tw.justin.stockwash.persistence.UsChipMetric;
 import tw.justin.stockwash.persistence.UsChipMetricRepository;
 
@@ -41,19 +40,18 @@ public class UsChipIngestionService {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final TrackedSymbolRepository trackedSymbolRepository;
+    private final FetchTargets targets;
     private final UsChipMetricRepository usChipMetricRepository;
 
-    public UsChipIngestionService(TrackedSymbolRepository trackedSymbolRepository,
+    public UsChipIngestionService(FetchTargets targets,
             UsChipMetricRepository usChipMetricRepository) {
-        this.trackedSymbolRepository = trackedSymbolRepository;
+        this.targets = targets;
         this.usChipMetricRepository = usChipMetricRepository;
         this.restClient = ExternalHttpClients.timeoutBuilder().defaultHeader("User-Agent", USER_AGENT).build();
     }
 
     public List<UsChipMetricDto> ingestUsChip() {
-        List<String> codes = trackedSymbolRepository.findByMarketOrderByCodeAsc("US")
-                .stream().map(TrackedSymbol::getCode).toList();
+        List<String> codes = targets.codes("US"); // 自選股加上啟用中的個股規則（008）
         if (codes.isEmpty()) {
             return List.of();
         }
