@@ -4,19 +4,28 @@
 .DESCRIPTION
   jar     → dist/<Id>/app.jar 與 build-info.json（兩邊的 commit、SHA-256）
   release → release/stock-<Id>-<commit>.zip。直接使用 QA 測過的 jar，不重新 build，並核對 SHA-256。
+  Windows PowerShell 與 Linux 的 pwsh（GitHub Actions）都能執行，路徑一律用 /。
 #>
 param(
     [Parameter(Mandatory = $true)][ValidateSet("jar", "release")][string]$Stage,
     [Parameter(Mandatory = $true)][ValidatePattern("^[A-Za-z0-9._-]+$")][string]$Id,
     [string]$TestedSha256,
     [string]$FrontendRepo,
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    # CI 用：單元測試已經在 PR 檢查跑過，打包時不再跑
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $FrontendRepo) { $FrontendRepo = Join-Path (Split-Path -Parent $root) "stock" }
-$dist = Join-Path $root "dist\$Id"
+$dist = Join-Path $root "dist/$Id"
+# Windows 用 mvnw.cmd，Linux 用 mvnw（git 裡沒有執行權限，用 sh 執行）
+$onWindows = [System.IO.Path]::DirectorySeparatorChar -eq [char]92
+# 不包成函式：Windows PowerShell 把陣列轉交給函式再傳給外部程式時，會弄壞 -DskipTests 這類參數；
+# 空陣列一定要宣告成 [string[]]，否則 if 傳回 $null，展開後會多出一個空字串參數
+$mvnw = if ($onWindows) { Join-Path $root "mvnw.cmd" } else { "sh" }
+[string[]]$mvnwPre = if ($onWindows) { @() } else { @(Join-Path $root "mvnw") }
 $jar = Join-Path $dist "app.jar"
 $infoPath = Join-Path $dist "build-info.json"
 
@@ -46,7 +55,7 @@ function Write-Utf8([string]$path, [string]$text) {
 }
 
 if ($Stage -eq "jar") {
-    if (-not (Test-Path (Join-Path $FrontendRepo "frontend\package.json"))) { throw "找不到前端 repo：$FrontendRepo" }
+    if (-not (Test-Path (Join-Path $FrontendRepo "frontend/package.json"))) { throw "找不到前端 repo：$FrontendRepo" }
     $FrontendRepo = (Resolve-Path $FrontendRepo).Path
     $frontend = Get-RepoInfo $FrontendRepo "frontend"
     $backend = Get-RepoInfo $root
@@ -63,17 +72,18 @@ if ($Stage -eq "jar") {
 
     Push-Location $root
     try {
-        Invoke-Checked "mvn clean" { .\mvnw.cmd -q clean }
+        Invoke-Checked "mvn clean" { & $mvnw @mvnwPre -q clean }
         # 放進 target/classes/static，Spring Boot 就會直接提供這些檔案；
         # clean 會清掉，所以不會混到舊的前端，也不會弄髒原始碼目錄。
-        $static = Join-Path $root "target\classes\static"
+        $static = Join-Path $root "target/classes/static"
         New-Item -ItemType Directory -Force $static | Out-Null
-        Copy-Item (Join-Path $FrontendRepo "frontend\dist-jar\*") $static -Recurse
-        Invoke-Checked "mvn package" { .\mvnw.cmd -q package }
+        Copy-Item (Join-Path $FrontendRepo "frontend/dist-jar/*") $static -Recurse
+        [string[]]$skip = if ($SkipTests) { @("-DskipTests") } else { @() }
+        Invoke-Checked "mvn package" { & $mvnw @mvnwPre -q package @skip }
     }
     finally { Pop-Location }
 
-    $built = @(Get-ChildItem (Join-Path $root "target\*.jar"))
+    $built = @(Get-ChildItem (Join-Path $root "target/*.jar"))
     if ($built.Count -ne 1) { throw "預期 target 裡剛好一個 jar，實際 $($built.Count) 個" }
     New-Item -ItemType Directory -Force $dist | Out-Null
     Copy-Item $built[0].FullName $jar -Force
@@ -104,11 +114,11 @@ if ($LASTEXITCODE -ne 0) { throw "列出 migration 失敗" }
 $migrationText = if ($migrations) { ($migrations | ForEach-Object { "- ``$(Split-Path -Leaf $_)``" }) -join "`n" } else { "無" }
 
 $name = "stock-$Id-$($info.backend.commit.Substring(0, 7))"
-$out = Join-Path $root "release\$name"
+$out = Join-Path $root "release/$name"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item $jar, $infoPath $out
-Copy-Item (Join-Path $root "deploy\*") $out -Recurse
+Copy-Item (Join-Path $root "deploy/*") $out -Recurse
 $doc = Join-Path $out "DEPLOY.md"
 $text = [System.IO.File]::ReadAllText($doc)
 $text = $text.Replace("{{ID}}", $Id).Replace("{{SHA256}}", $sha).Replace("{{MIGRATIONS}}", $migrationText)
