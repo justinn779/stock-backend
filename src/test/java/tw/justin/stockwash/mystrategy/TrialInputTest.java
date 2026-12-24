@@ -135,6 +135,46 @@ class TrialInputTest {
                 .getMessage()).contains("不能超過投入金額");
     }
 
+    private static String condition(String key, String value) {
+        return "{\"logic\":\"AND\",\"items\":[{\"indicatorKey\":\"" + key + "\",\"operator\":\"GT\",\"value\":"
+                + value + "}]}";
+    }
+
+    /** 條件數值的範圍和 GET /options 的 indicators 一致：上下限本身可以，超出一個間隔就 400。 */
+    @Test
+    void conditionValuesFollowOptionRanges() {
+        int checked = 0;
+        for (TrialOptions.Indicator ind : TrialOptions.indicators()) {
+            String ip = "strategy.conditions.items[0].value";
+            if (ind.min() != null) {
+                TrialInput.parseTrial(body("100000", SCORE, "LONG", condition(ind.key(), ind.min().toPlainString()), EXIT,
+                        EQUAL, TAIL));
+                InvalidParameterException e = invalid(body("100000", SCORE, "LONG",
+                        condition(ind.key(), ind.min().subtract(ind.step()).toPlainString()), EXIT, EQUAL, TAIL));
+                assertThat(e.field()).as(ind.key()).isEqualTo(ip);
+                assertNoFieldCode(e.getMessage());
+                checked++;
+            }
+            if (ind.max() != null) {
+                TrialInput.parseTrial(body("100000", SCORE, "LONG", condition(ind.key(), ind.max().toPlainString()), EXIT,
+                        EQUAL, TAIL));
+                InvalidParameterException e = invalid(body("100000", SCORE, "LONG",
+                        condition(ind.key(), ind.max().add(ind.step()).toPlainString()), EXIT, EQUAL, TAIL));
+                assertThat(e.field()).as(ind.key()).isEqualTo(ip);
+                checked++;
+            }
+            if (ind.min() == null && ind.max() == null) {
+                TrialInput.parseTrial(body("100000", SCORE, "LONG", condition(ind.key(), "-99999999"), EXIT, EQUAL, TAIL));
+            }
+        }
+        assertThat(checked).isGreaterThan(10);
+        InvalidParameterException rsi = invalid(body("100000", SCORE, "LONG", condition("RSI14", "1000"), EXIT, EQUAL,
+                TAIL));
+        assertThat(rsi.getMessage()).isEqualTo("第 1 個條件「RSI（14 日）」的數值要在 0～100 之間，目前是 1000");
+        assertThat(invalid(body("100000", SCORE, "LONG", condition("VOLUME_RATIO", "-1"), EXIT, EQUAL, TAIL))
+                .getMessage()).isEqualTo("第 1 個條件「量比」的數值至少 0 倍，目前是 -1");
+    }
+
     @Test
     void conditionsAreChecked() {
         String six = "{\"logic\":\"AND\",\"items\":[" + "{\"indicatorKey\":\"RSI14\",\"operator\":\"LT\",\"value\":30},"

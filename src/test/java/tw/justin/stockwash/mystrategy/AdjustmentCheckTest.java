@@ -33,4 +33,17 @@ class AdjustmentCheckTest {
             assertThat(s.movePct()).isEqualTo(-50.0);
         });
     }
+
+    /** 7801 這類新上市股前 5 個交易日沒有漲跌幅限制：資料中途第一次成交後的 5 天內不警告，第 6 天起照常檢查。 */
+    @Test
+    void skipsTheFirstFiveDaysOfNewListings() {
+        // A 從第一天就有：第 2 天跳 50% 仍警告。N 第 1 天才上市：第 1～5 天（索引 1～5）每天漲 30% 不警告，第 6 天再跳就警告
+        TrialDays days = TrialDays.of(List.of(day(0, "A", "100"), day(1, "A", "150", "N", "10"),
+                day(2, "A", "150", "N", "13"), day(3, "A", "150", "N", "16.9"), day(4, "A", "150", "N", "21.97"),
+                day(5, "A", "150", "N", "28.56"), day(6, "A", "150", "N", "40")));
+        assertThat(AdjustmentCheck.check(days, new AdjustmentFactors(List.of())))
+                .extracting(AdjustmentCheck.Suspect::code, AdjustmentCheck.Suspect::date)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("A", D0.plusDays(1)),
+                        org.assertj.core.groups.Tuple.tuple("N", D0.plusDays(6)));
+    }
 }
