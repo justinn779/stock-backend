@@ -1,14 +1,15 @@
-# stock-backend
+# stock-screener-backend
 
-台美股洗價/評分/回測/智慧單通知原型系統——**後端** repo（Spring Boot）。
+選股儀表板：台美股洗價/評分/回測/智慧單通知原型系統——**後端** repo（Spring Boot）。
+2026-12-24 由 `stock-backend` 改名為 `stock-screener-backend`；程式內部代號 `stockwash`（Java 套件、資料庫、Render 網址）不變。
 
-2026-12-10 從 [stock](https://github.com/justinn779/stock) repo 拆分出來，
+2026-12-10 從 [stock-screener](https://github.com/justinn779/stock-screener)（當時叫 `stock`）repo 拆分出來，
 git 歷史用 `git filter-repo` 完整保留（原本在 `backend/` 子資料夾，現在在
 這個 repo 的根目錄）。
 
 相關 repo：
-- [stock](https://github.com/justinn779/stock)：前端、GitHub Pages 部署
-- [stock-spec](https://github.com/justinn779/stock-spec)：規格書、決策紀錄
+- [stock-screener](https://github.com/justinn779/stock-screener)：前端、GitHub Pages 部署
+- [stock-screener-spec](https://github.com/justinn779/stock-screener-spec)：規格書、決策紀錄
 
 ## 本機啟動
 

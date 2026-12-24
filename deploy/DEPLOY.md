@@ -1,7 +1,7 @@
 # 部署說明：需求 {{ID}}
 
 由 Josh 手動執行。正式環境是 Render（後端）、Supabase（資料庫）、GitHub Pages（前端）。
-Render 會從 `stock-backend` 的 `main` 重新建置，不使用這裡的 `app.jar`；`app.jar` 是 QA 測過的版本，供核對和自行架設使用。
+Render 會從 `stock-screener-backend` 的 `main` 重新建置，不使用這裡的 `app.jar`；`app.jar` 是 QA 測過的版本，供核對和自行架設使用。
 
 | 項目 | 內容 |
 | --- | --- |
@@ -17,7 +17,7 @@ Render 會從 `stock-backend` 的 `main` 重新建置，不使用這裡的 `app.
 
 憑證不要貼到對話、Issue 或文件。
 
-1. 確認 `stock`、`stock-backend` 兩個 PR 的 CI 都通過，而且最新 commit 等於上面表格的 commit。不同時先問 PM，不要合併。
+1. 確認 `stock-screener`、`stock-screener-backend` 兩個 PR 的 CI 都通過，而且最新 commit 等於上面表格的 commit。不同時先問 PM，不要合併。
 2. **備份資料庫。** 服務啟動時會自動執行 migration，而且不會自動還原。
 3. 設定新的環境變數，見下方「這次要設定的憑證」。
 4. 合併兩個 PR。只合併不會上線。
@@ -45,7 +45,7 @@ Render 會從 `stock-backend` 的 `main` 重新建置，不使用這裡的 `app.
 ## 第一次策略調整
 
 1. 先確認部署當晚的每日選股正常。
-2. 挑**週末白天**，到 `stock-backend` 的 Actions 手動執行「每週策略調整」。第一次要補 250 個交易日的歷史，估計 1～3 小時。不手動執行也可以，下個週六 14:17 會自動開始。
+2. 挑**週末白天**，到 `stock-screener-backend` 的 Actions 手動執行「每週策略調整」。第一次要補 250 個交易日的歷史，估計 1～3 小時。不手動執行也可以，下個週六 14:17 會自動開始。
 3. workflow 成功後，「策略」分頁會出現 v1 的回測數字。多數時候結果是維持原版本，這是正常的。
 
 要知道的事：
