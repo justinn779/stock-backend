@@ -20,8 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.persistence.PriceHistoryRepository;
-import tw.justin.stockwash.persistence.TrackedSymbol;
-import tw.justin.stockwash.persistence.TrackedSymbolRepository;
+import tw.justin.stockwash.market.FetchTargets;
 import tw.justin.stockwash.persistence.UsFundamentalMetric;
 import tw.justin.stockwash.persistence.UsFundamentalMetricRepository;
 
@@ -43,22 +42,21 @@ public class UsFundamentalIngestionService {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final TrackedSymbolRepository trackedSymbolRepository;
+    private final FetchTargets targets;
     private final UsFundamentalMetricRepository usFundamentalMetricRepository;
     private final PriceHistoryRepository priceHistoryRepository;
 
-    public UsFundamentalIngestionService(TrackedSymbolRepository trackedSymbolRepository,
+    public UsFundamentalIngestionService(FetchTargets targets,
             UsFundamentalMetricRepository usFundamentalMetricRepository,
             PriceHistoryRepository priceHistoryRepository) {
-        this.trackedSymbolRepository = trackedSymbolRepository;
+        this.targets = targets;
         this.usFundamentalMetricRepository = usFundamentalMetricRepository;
         this.priceHistoryRepository = priceHistoryRepository;
         this.restClient = ExternalHttpClients.timeoutBuilder().defaultHeader("User-Agent", USER_AGENT).build();
     }
 
     public List<UsFundamentalMetricDto> ingestUsFundamentals() {
-        List<String> codes = trackedSymbolRepository.findByMarketOrderByCodeAsc("US")
-                .stream().map(TrackedSymbol::getCode).toList();
+        List<String> codes = targets.codes("US"); // 自選股加上啟用中的個股規則（008）
         if (codes.isEmpty()) {
             return List.of();
         }

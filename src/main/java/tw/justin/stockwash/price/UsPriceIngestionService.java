@@ -16,8 +16,7 @@ import tw.justin.stockwash.config.ExternalHttpClients;
 import tw.justin.stockwash.config.SourceProperties;
 import tw.justin.stockwash.persistence.PriceHistory;
 import tw.justin.stockwash.persistence.PriceHistoryRepository;
-import tw.justin.stockwash.persistence.TrackedSymbol;
-import tw.justin.stockwash.persistence.TrackedSymbolRepository;
+import tw.justin.stockwash.market.FetchTargets;
 
 /**
  * 抓取美股個股每日 OHLC：Yahoo Finance 非官方 chart 端點（跟 {@code YahooFinanceQuoteSource} 同一個 API，
@@ -31,14 +30,14 @@ public class UsPriceIngestionService {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final TrackedSymbolRepository trackedSymbolRepository;
+    private final FetchTargets targets;
     private final PriceHistoryRepository priceHistoryRepository;
     private final String yahooBaseUrl;
 
-    public UsPriceIngestionService(TrackedSymbolRepository trackedSymbolRepository,
+    public UsPriceIngestionService(FetchTargets targets,
             PriceHistoryRepository priceHistoryRepository, SourceProperties sources) {
         this.yahooBaseUrl = sources.yahooBaseUrl();
-        this.trackedSymbolRepository = trackedSymbolRepository;
+        this.targets = targets;
         this.priceHistoryRepository = priceHistoryRepository;
         this.restClient = ExternalHttpClients.timeoutBuilder()
                 .defaultHeader("User-Agent",
@@ -47,8 +46,7 @@ public class UsPriceIngestionService {
     }
 
     public List<PriceHistoryDto> ingestUsPriceHistory() {
-        List<String> usCodes = trackedSymbolRepository.findByMarketOrderByCodeAsc("US")
-                .stream().map(TrackedSymbol::getCode).toList();
+        List<String> usCodes = targets.codes("US"); // 自選股加上啟用中的個股規則（008）
         if (usCodes.isEmpty()) {
             return List.of();
         }
@@ -60,6 +58,11 @@ public class UsPriceIngestionService {
         }
         log.info("美股個股日線(OHLC)資料更新完成，共 {} 檔標的", usCodes.size());
         return all;
+    }
+
+    /** 008：新增規則的美股還沒有歷史時補一次（近 6 個月）。 */
+    public void backfillHistory(String code) {
+        ingestOneSymbol(code);
     }
 
     private List<PriceHistory> ingestOneSymbol(String code) {

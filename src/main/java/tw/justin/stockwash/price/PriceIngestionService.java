@@ -71,7 +71,7 @@ public class PriceIngestionService {
     }
 
     private void refresh() {
-        List<String> codes = marketData.trackedCodes();
+        List<String> codes = marketData.fetchCodes();
         if (codes.isEmpty()) {
             return;
         }
@@ -94,6 +94,15 @@ public class PriceIngestionService {
 
     private List<PriceHistoryDto> latest() {
         return marketData.trackedCodes().stream().flatMap(code -> history(code).stream()).toList();
+    }
+
+    /** 008：新增規則的台股還沒有歷史時補一次（最多 4 個月）。補不到只寫紀錄。 */
+    public void backfillHistory(String code) {
+        try {
+            backfillMonths(code);
+        } catch (SourceException e) {
+            log.warn("補抓 {} 的歷史日成交失敗：{}", code, e.getMessage());
+        }
     }
 
     private void backfillMonths(String code) {

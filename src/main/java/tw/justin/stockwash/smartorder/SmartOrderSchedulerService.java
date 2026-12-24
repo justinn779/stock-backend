@@ -346,7 +346,7 @@ public class SmartOrderSchedulerService {
             return;
         }
         smartOrderTriggerLogRepository.save(new SmartOrderTriggerLog(rule.getId(), now, "INTRADAY",
-                SmartOrderConditionCodec.encode(conditions), "SKIPPED", reason, now));
+                SmartOrderConditionCodec.encode(conditions), "SKIPPED", reason, now).withRule(rule));
         log.info("條件通知「{}」不判斷：{}", rule.getName(), reason);
     }
 
@@ -369,7 +369,7 @@ public class SmartOrderSchedulerService {
 
         String snapshot = SmartOrderConditionCodec.encode(matchedConditions);
         smartOrderTriggerLogRepository.save(new SmartOrderTriggerLog(rule.getId(), now, stage, snapshot,
-                sent ? "SENT" : "FAILED", sent ? null : "Telegram 傳送失敗或尚未綁定", now));
+                sent ? "SENT" : "FAILED", sent ? null : "Telegram 傳送失敗或尚未綁定", now).withRule(rule));
         log.info("條件通知「{}」命中（{} 階段），通知狀態：{}", rule.getName(), stage, sent ? "SENT" : "FAILED");
     }
 
