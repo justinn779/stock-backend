@@ -17,7 +17,7 @@
 | 每日篩選（003） | `screener`：`ScreenerRunService`、`ScreenerJob`、`SignalSelector`、`OutcomeService` |
 | 回測與每週調整（004） | `strategy`：`TuningRunService`、`Tuner`、`Backtester` |
 | 即時報價（010） | `quote`：`QuoteService`、`QuotePicker`、四個 `*QuoteFeed` |
-| 條件通知（006） | `smartorder`：`SmartOrderSchedulerService`、`ConditionEvaluator`、`RuleCheckStore`、`TelegramNotifierService` |
+| 條件通知（006） | `smartorder`：`SmartOrderSchedulerService`、`ConditionEvaluator`、`RuleCheckStore`、`TelegramNotifierService`、`RuleHistoryBackfill`（008） |
 | 交易時段、休市日、喚醒 | `schedule`：`MarketHoursService`、`MarketCalendar`、`KeepAliveService`、`DailyIngestionScheduler` |
 | 長時間工作互斥 | `job`：`ExclusiveJob`、`JobLockStore`（資料庫鎖＋心跳；1 篩選、2 調整、3 試算資料） |
 | 我的策略（007） | `mystrategy`：資料 `StrategyDataService`→`SnapshotBuilder`；試算 `TrialInput`→`TrialEngine`→`TrialSummary`，`TrialService` 排隊、`TrialData` 快取；條件清單 `TrialOptions`；總覽 `PicksService`、`TemplateService` |
@@ -45,7 +45,7 @@ GitHub Actions（`.github/workflows/`）：`daily-screener.yml`（每日篩選�
 
 ## 3. 資料表與 migration
 
-- `db/migration/V{n}__說明.sql`，目前到 V21（007-3 範本）。**進 main 的 migration 不能改**，要改就加下一號。
+- `db/migration/V{n}__說明.sql`，目前到 V22（008 通知紀錄的規則快照）。**進 main 的 migration 不能改**，要改就加下一號。
 - 要同時能在 H2 和 PostgreSQL 跑：不用關鍵字當欄位名、日期寫 `DATE '2026-01-01'`。只新增表或可為空的欄位。
 - 新 migration 合併前用 QA（PostgreSQL）啟動一次確認 Flyway。
 - 主機在美國、資料庫在東京（往返約 150ms）：頻繁寫入先放記憶體，有變才整批寫（`RuleCheckStore`、`QuoteService`）。
@@ -80,6 +80,8 @@ GitHub Actions（`.github/workflows/`）：`daily-screener.yml`（每日篩選�
 - **PostgreSQL 驗證**：`PostgresV20Test` 要設 `STOCKWASH_PG_TEST_URL` 才跑；`SnapshotStore` 強制二進位傳輸。
 - **007 試算設定**：`STOCKWASH_LAB_TRIAL_DAYS`（250，快照數 = 這個 + 1）、`_COST_PCT`、`_LIMIT_*`。次數限制的 IP 取 `X-Forwarded-For` 最右邊。
 - **007 400 訊息**：直接顯示給使用者，不能有欄位代號（代號只放 `field`），用 `FieldLabels`。條件數值範圍來自 `TrialOptions.indicator`，`GET /options` 和檢查用同一份。範本匯入只給管理者，保留代號。
+- **008 規則股票**：每天抓資料的範圍是 `market/FetchTargets`（自選股 ∪ 啟用中的個股規則），新的每日抓取要用它，不要直接讀 `tracked_symbol`；網頁的自選股清單與 `/api/quotes` 只看自選股。新增或修改規則時日線不到 20 筆，`RuleHistoryBackfill` 在背景補一次；會建立個股規則的整合測試要把它換成 mock，否則會連到真的證交所。
+- **008 通知紀錄**：寫入時用 `SmartOrderTriggerLog.withRule(rule)` 複製規則名稱、範圍、市場、代號；V22 之前的紀錄是 null。
 - **007 快照與歷史**：快照只能建在已有日線的交易日上；每日選股只補 `STOCKWASH_SCREENER_BACKFILL_DAYS` 個交易日（預設 180，正式環境 12-24 起設 260）。不足 251 天時 `readyDate` 為空，範本與大盤不算，進度訊息會寫「可用交易日只有 N 天」。
 - **007 補快照時段**：選股發布後自動補；平日 21:30 後只算最新一天。手動觸發（`POST /api/my-strategy/snapshot-runs`）若碰上自動的那次，會沿用同一筆並接著補齊（`bulkWanted`）。
 - **007 11% 檢查**：只記警告。資料中途第一次成交的股票，前 5 個交易日不檢查（新上市沒有漲跌幅限制）。
